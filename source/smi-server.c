@@ -50,7 +50,7 @@
 DRIVE drive[MAX_DRIVES];
 GROUP group[MAX_GROUPS];
 BUTTON button[MAX_BUTTONS];
-COMMAND command[0];
+COMMAND command[1];
 COMMAND smiCmdBuf[32];
 int smiCmdBufCount=0;
 int smiCmdBufStart=0;
@@ -155,7 +155,10 @@ int main(int argc, char *argv[]) {
 	// syslog(LOG_DEBUG,   "D: Messages that contain information normally of use only when debugging a program.");
 
 	/* Do some task here ... */
-	mySocket=initWebserver(tcpControlPort);
+	for (i = 0; i < MAX_SWB_PORTS; i++) fdSWB[i] = -1;
+    for (i = 0; i < MAX_SMI_PORTS; i++) fdSMI[i] = -1;
+
+    mySocket=initWebserver(tcpControlPort);
 	command[0].id = -1;
 	command[0].group = -1;
 	command[0].command = -1;
@@ -223,7 +226,7 @@ int main(int argc, char *argv[]) {
 	selectTimeout.tv_sec=0;
 	selectTimeout.tv_usec=1000;
 
-	int loop;
+    unsigned int loop;
 	// int i;
 	for (loop=0; ;loop++) {
 		if (loop>=0x80000000) {
@@ -234,9 +237,14 @@ int main(int argc, char *argv[]) {
 
 		int tmpSelect;
 
-		tmpSelect = select(maxFd + 1, &workingSet, NULL, NULL, &selectTimeout);
+		selectTimeout.tv_sec = 0;
+        selectTimeout.tv_usec = 1000;
+        tmpSelect = select(maxFd + 1, &workingSet, NULL, NULL, &selectTimeout);
 		if (tmpSelect < 0) {
-			syslog(LOG_WARNING, "W select failed");
+			if (errno != EINTR) {
+                syslog(LOG_WARNING, "W select failed: %s", strerror(errno));
+            }
+            continue;
 		}
 
 		if(FD_ISSET(mySocket, &workingSet)) {
@@ -251,7 +259,7 @@ int main(int argc, char *argv[]) {
 		}
 
 		for (i = 0; i < MAX_SWB_PORTS; i ++) {
-			if(FD_ISSET(fdSWB[i], &workingSet)) {
+			if (fdSWB[i] >= 0 && FD_ISSET(fdSWB[i], &workingSet)) {
 				// syslog(LOG_DEBUG,"enter handleSWB()");
 				if (fdSWB[i] >= 0) {
 					usleep(500);
@@ -263,7 +271,7 @@ int main(int argc, char *argv[]) {
 
 		gettimeofday( &tmpTime, (struct timezone *) 0 );
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
-			if(FD_ISSET(fdSMI[i], &workingSet)) {
+			if (fdSMI[i] >= 0 && FD_ISSET(fdSMI[i], &workingSet)) {
 				// syslog(LOG_DEBUG,"enter handleSMI()");
 				if (fdSMI[i] >= 0) {
 					usleep(500);

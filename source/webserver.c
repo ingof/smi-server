@@ -145,22 +145,38 @@ void handleWebserver(int socket) {
         }
         /* receive header */
         unsigned char *bufferHTTP = calloc(bufSize,sizeof(char));
+        if (bufferHTTP == NULL) {
+            syslog(LOG_ERR, "E webserver: memory allocation failed");
+            close(newSocket);
+            return;
+        }
         // memset(bufferHTTP, 0, bufsize);
         // fill_n(bufferHTTP, 0, bufsize);
         // for (loop=0;loop<bufSize;loop++) {
         //     bufferHTTP[loop]=0;
         // }
 
-        recv(newSocket, bufferHTTP, bufSize, 0);
+        ssize_t receivedBytes = recv(newSocket, bufferHTTP, bufSize - 1, 0);
+
+        if (receivedBytes <= 0) {
+            if (receivedBytes < 0) {
+                syslog(LOG_WARNING, "W webserver recv failed (errno=%d)", errno);
+            }
+            free(bufferHTTP);
+            close(newSocket);
+            return;
+        }
+
+        bufferHTTP[receivedBytes] = '\0';
         // logBufferAscii(bufferHTTP,bufSize);
-        if (getPostData(bufferHTTP,bufSize,loop)!=0) {
+        if (getPostData(bufferHTTP, (int)receivedBytes, 0)!=0) {
             syslog(LOG_DEBUG, "D does not contain control data (%s:%d)", remoteIP, remotePort);
         }
         free(bufferHTTP);
 
         // TODO: move string generation to smi-server.c or smi-serial.c ???!!!
 
-        char ctrlBuff[MAX_DRIVES][700];
+        char ctrlBuff[MAX_DRIVES + 5][700];
         char ctrlTmpStr[80];
         int ctrlLength = 148;
         int ctrlCount = 0;
@@ -255,7 +271,7 @@ int getPostData(unsigned char *buffer, int size, int count) {
   char *word2="POST";
   char *word4="POST /SmiControl";
   char *word3="\r\n\r\n";
-	char *postStart;
+	char *postStart = NULL;
 
   // TODO: check header
   /* clear old values */
@@ -292,7 +308,11 @@ int getPostData(unsigned char *buffer, int size, int count) {
       }
       /* find start of Data */
       // syslog(LOG_DEBUG, "Token= %s\r\nName=%s\r\nValue=%s", token, tokenName, tokenValue);
-      postStart = strstr((char*) buffer,word3)+2;
+      postStart = strstr((char*) buffer,word3);
+       if (postStart == NULL) {
+         return EXIT_FAILURE;
+       }
+       postStart += 2;
       token=strsep(&postStart,"\n");
       // syslog(LOG_DEBUG, "Token= %s\r\nName=%s\r\nValue=%s", token, tokenName, tokenValue);
       /* extract first posted data pair */
@@ -304,6 +324,10 @@ int getPostData(unsigned char *buffer, int size, int count) {
         // syslog(LOG_DEBUG," DEBUG: POST-Request Name=\"%s\" Value=\"%s\"", tokenName, tokenValue);
         extractData(tokenName, tokenValue);
       }
+    }
+
+    if (postStart == NULL) {
+      return EXIT_FAILURE;
     }
 
     /* extract each posted data pair */

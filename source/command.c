@@ -17,7 +17,7 @@ int handleCommand(void) {
     // TODO: transfer TX-Part to smi-serial.c or swb-serial.c
     int loop;
     struct timeval tmpTime;
-    int smiPort = drive[command[0].id].bus;
+    int smiPort = -1;
     // syslog(LOG_DEBUG, "D handle command (ID=%02d Group=%04d Command=%02d)", command[0].id, command[0].group, command[0].command);
     //TODO avoid using flush rx buffer
     // flushSwb(fdSWB[0]);
@@ -38,7 +38,7 @@ int handleCommand(void) {
       command[0].position = -1;
       return EXIT_FAILURE;
     }
-    if (command[0].id > MAX_DRIVES) {
+    if (command[0].id >= MAX_DRIVES) {
       syslog(LOG_DEBUG, "D ... Motor ID %d ist zu groß", command[0].id);
       command[0].id = -1;
       command[0].group = -1;
@@ -47,7 +47,7 @@ int handleCommand(void) {
       command[0].position = -1;
       return EXIT_FAILURE;
     }
-    if (command[0].group > MAX_GROUPS) {
+    if (command[0].group >= MAX_GROUPS) {
       syslog(LOG_DEBUG, "D ... Motor Gruppe %d ist zu groß", command[0].group);
       command[0].id = -1;
       command[0].group = -1;
@@ -90,9 +90,9 @@ int handleCommand(void) {
       //syslog(LOG_DEBUG, "D ... Gruppen werden noch nicht unterstützt", command[0].id);
       // TODO: add support of Groups
       int tmpReturn;
-      char tmpMsg[60];
+      char tmpMsg[256];
       int flagResponse = 0;
-      // int smiPort = drive[command[0].id].bus;
+      // int smiPort = -1;
       int smiTxCount;
       // syslog(LOG_DEBUG, "D (2) I:%d G:%d C:%d", command[0].id, command[0].group, command[0].command);
       if (command[0].command >= 0) {
@@ -105,13 +105,13 @@ int handleCommand(void) {
             smiTxBuffer[4] = command[0].command & 0x07;
             smiTxCount = 5;
             /* 8 bit degree onla in up/down commands */
-            if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position = -1) ) {
+            if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position == -1) ) {
               smiTxBuffer[4] += 0x20;
               smiTxBuffer[5] = (command[0].degree & 0x1ff) >> 1;
               smiTxCount = 6;
             }
             /* 16 bit Positon only in position commands */
-            if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree = -1)  && (command[0].position >= 0) ) {
+            if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree == -1)  && (command[0].position >= 0) ) {
               smiTxBuffer[4] += 0x40;
               smiTxBuffer[5] = (command[0].position & 0xff00) >> 8;
               smiTxBuffer[6] = command[0].position & 0x00ff;
@@ -129,10 +129,10 @@ int handleCommand(void) {
             readSmiByte(smiPort);
             readSmiByte(smiPort);
             readSmiByte(smiPort);
-            if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position = -1) ) {
+            if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position == -1) ) {
               readSmiByte(smiPort);
             }
-            if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree = -1)  && (command[0].position >= 0) ) {
+            if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree == -1)  && (command[0].position >= 0) ) {
               readSmiByte(smiPort);
               readSmiByte(smiPort);
             }
@@ -140,7 +140,7 @@ int handleCommand(void) {
             for (loop = 0; loop < 10; loop++) {
                 gettimeofday( &tmpTime, (struct timezone *) 0 );
                 // write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
-                sprintf(tmpMsg, "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), smiPort, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3], smiTxBuffer[4], smiTxBuffer[5] );
+                snprintf(tmpMsg, sizeof(tmpMsg), "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), smiPort, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3], smiTxBuffer[4], smiTxBuffer[5] );
                 usleep(5000);
                 // TODO: check if response is ok
                 tmpReturn = readSmiByte(smiPort);
@@ -149,13 +149,13 @@ int handleCommand(void) {
 
                     case 0xC0:  /* NACK (0xC0, 0xE0) */
                     case 0xD0:
-                                strcat(tmpMsg, "\e[31m(NACK)\e[0m ");
+                                strncat(tmpMsg, "\e[31m(NACK)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                                 break;
                     case 0xFE:  /* ACK (0xFE, 0xFF) */
                     case 0xFF:
-                                strcat(tmpMsg, "\e[32m(ACK)\e[0m ");
+                                strncat(tmpMsg, "\e[32m(ACK)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                                 break;
-                    default:    strcat(tmpMsg, "\e[90m(?\?\?)\e[0m ");
+                    default:    strncat(tmpMsg, "\e[90m(?\?\?)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                                 break;
 
                   }
@@ -166,9 +166,9 @@ int handleCommand(void) {
                 }
             }
             if (flagResponse == 0) {
-              strcat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ");
+              strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
             }
-            syslog(LOG_DEBUG, tmpMsg);
+            syslog(LOG_DEBUG, "%s", tmpMsg);
           }
         }
       }
@@ -245,7 +245,7 @@ int handleCommand(void) {
           }
       } else { // controlSwb is False
         int tmpReturn;
-        char tmpMsg[60];
+        char tmpMsg[256];
         int flagResponse = 0;
         // TODO: use configured SMI-Bus
         // TODO: log message to syslog with send command
@@ -253,11 +253,11 @@ int handleCommand(void) {
         //   syslog(LOG_DEBUG, "D ... keine gültige Adresse übergeben", command[0].id);
         //   return EXIT_FAILURE;
         // }
-        // if (command[0].id > MAX_DRIVES) {
+        // if (command[0].id >= MAX_DRIVES) {
         //   syslog(LOG_DEBUG, "D ... Motor ID %d ist zu groß", command[0].id);
         //   return EXIT_FAILURE;
         // }
-        // if (command[0].group > MAX_GROUPS) {
+        // if (command[0].group >= MAX_GROUPS) {
         //   syslog(LOG_DEBUG, "D ... Motor Gruppe %d ist zu groß", command[0].group);
         //   return EXIT_FAILURE;
         // }
@@ -271,12 +271,12 @@ int handleCommand(void) {
           smiTxBuffer[0] = 0x50 + (drive[command[0].id].id & 0x0f);
           smiTxBuffer[1] = command[0].command & 0x07;
           smiTxSize = 2;
-          if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position = -1) ) {
+          if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position == -1) ) {
             /* step degree */
             smiTxBuffer[1] += 0x20;
             smiTxBuffer[2] = (command[0].degree & 0x1ff) >> 1;
             smiTxSize = 3;
-          } else if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree = -1)  && (command[0].position >= 0) ) {
+          } else if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree == -1)  && (command[0].position >= 0) ) {
             /* absolute position */
             smiTxBuffer[1] += 0x40;
             smiTxBuffer[2] = (command[0].position & 0xff00) >> 8;
@@ -292,11 +292,11 @@ int handleCommand(void) {
           readSmiByte(drive[command[0].id].bus);
           readSmiByte(drive[command[0].id].bus);
           readSmiByte(drive[command[0].id].bus);
-          if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position = -1) ) {
+          if ( (command[0].command >= 1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position == -1) ) {
             /* step degree */
             readSmiByte(drive[command[0].id].bus);
           }
-          if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree = -1)  && (command[0].position >= 0) ) {
+          if ( (command[0].command >= 3 ) && (command[0].command <= 5) && (command[0].degree == -1)  && (command[0].position >= 0) ) {
             /* absolute position */
             readSmiByte(drive[command[0].id].bus);
             readSmiByte(drive[command[0].id].bus);
@@ -305,14 +305,14 @@ int handleCommand(void) {
           for (loop = 0; loop < 10; loop++) {
               gettimeofday( &tmpTime, (struct timezone *) 0 );
               // write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
-              sprintf(tmpMsg, "D %03d \e[1mSMI:%d -> %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2] );
-              if ( (command[0].command >=1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position = -1) ) {
+              snprintf(tmpMsg, sizeof(tmpMsg), "D %03d \e[1mSMI:%d -> %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2] );
+              if ( (command[0].command >=1 ) && (command[0].command <= 2) && (command[0].degree >= 0) && (command[0].position == -1) ) {
                 /* step degree */
-                sprintf(tmpMsg, "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3] );
+                snprintf(tmpMsg, sizeof(tmpMsg), "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3] );
               }
-              if ( (command[0].command >=3 ) && (command[0].command <= 5) && (command[0].degree = -1)  && (command[0].position >= 0) ) {
+              if ( (command[0].command >=3 ) && (command[0].command <= 5) && (command[0].degree == -1)  && (command[0].position >= 0) ) {
                 /* absolute position */
-                sprintf(tmpMsg, "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3], smiTxBuffer[4] );
+                snprintf(tmpMsg, sizeof(tmpMsg), "D %03d \e[1mSMI:%d -> %02x %02x %02x %02x %02x ", (tmpTime.tv_usec/1000), drive[command[0].id].bus, smiTxBuffer[0], smiTxBuffer[1], smiTxBuffer[2], smiTxBuffer[3], smiTxBuffer[4] );
               }
               usleep(5000);
               // TODO: check if response is ok
@@ -322,13 +322,13 @@ int handleCommand(void) {
 
                   case 0xC0:  /* NACK (0xC0, 0xE0) */
                   case 0xD0:
-                              strcat(tmpMsg, "\e[31m(NACK)\e[0m ");
+                              strncat(tmpMsg, "\e[31m(NACK)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                               break;
                   case 0xFE:  /* ACK (0xFE, 0xFF) */
                   case 0xFF:
-                              strcat(tmpMsg, "\e[32m(ACK)\e[0m ");
+                              strncat(tmpMsg, "\e[32m(ACK)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                               break;
-                  default:    strcat(tmpMsg, "\e[90m(?\?\?)\e[0m ");
+                  default:    strncat(tmpMsg, "\e[90m(?\?\?)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
                               break;
 
                 }
@@ -339,9 +339,9 @@ int handleCommand(void) {
               }
           }
           if (flagResponse == 0) {
-            strcat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ");
+            strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
           }
-          syslog(LOG_DEBUG, tmpMsg);
+          syslog(LOG_DEBUG, "%s", tmpMsg);
           if ((command[0].command & 0x07) == 0) {
             smiTxBuffer[0] = 0x70 + (drive[command[0].id].id & 0x0f);
             smiTxBuffer[1] = 0x05;
@@ -376,7 +376,7 @@ int sendSmiCmd(int swbAddr, int smiCmd) {
   int loop;
   // search assigned drive(s) for given swb-address
   // search for smi bus id for assigned drive(s)
-  for (loop = 0; loop <= MAX_DRIVES; loop++) {
+  for (loop = 0; loop < MAX_DRIVES; loop++) {
     if ((drive[loop].switchAddr.Addr == swbAddr) || (drive[loop].switchAddr2.Addr == swbAddr)) {
       sendSmi(drive[loop].bus, drive[loop].id , smiCmd);
       // if (smiCmd == 0) {

@@ -16,7 +16,7 @@ extern char openHABHost[30];
 extern char openHABGet[30];
 extern int openHABPort;
 
-extern COMMAND command[0];
+extern COMMAND command[1];
 extern COMMAND smiCmdBuf[32];
 extern int smiCmdBufCount;
 extern int smiCmdBufStart;
@@ -110,9 +110,15 @@ int parseSMI(unsigned char * buffer, int length, int port) {
     char message[150]="";
     char tmpStr[80]="";
 
+    if (buffer == NULL || port < 0 || port >= MAX_SMI_PORTS ||
+        length < 1 || length > (int)sizeof(smiRxBuff[0])) {
+        return EXIT_FAILURE;
+    }
     for (i = 0; i < length; i++) {
 				// Befehl:
         if ((buffer[i] & 0x80) == 0x00) {
+            if (((buffer[i] & 0xe0) == 0x20) && (i + 1 >= length))
+                goto smi_truncated;
             if (((buffer[i] & 0xe0) == 0x20) && (buffer[i+1] == 0x00)) {
                 // Diagnose
 								strcpy(message, "Diagnose: ");
@@ -121,6 +127,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
 								diagFlag[port] = 1;
 								posFlag[port] = 0;
             }
+            if (i >= length) break;
             if ((buffer[i] & 0xe0) == 0x40) {
                 // Fahrbefehl
                 strcpy(message, "Fahren  : ");
@@ -128,85 +135,98 @@ int parseSMI(unsigned char * buffer, int length, int port) {
                 if ((buffer[i] & 0x10) == 0x10) {
                     //strcat(message, itoa((int*)buffer[i] & 0x0f));
                     sprintf(tmpStr, "ID  :   %02u ",(buffer[i] & 0x0f));
-                    strcat(message, tmpStr);
+                    strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                 }
                 i++;
 
+                if (i >= length) goto smi_truncated;
                 if (buffer[i] == 0xC0) {
+                    if (i + 2 >= length) goto smi_truncated;
                     tmpCRC+=buffer[i]+buffer[i+1]+buffer[i+2];
                     i++;
                     //ID-Mask
-                    tmpMask = (buffer[i++]*0x100+buffer[i++]);
+                    tmpMask = (buffer[i] * 0x100 + buffer[i+1]);
+                    i += 2;
+                    if (i >= length) goto smi_truncated;
                     sprintf(tmpStr, "Mask: %04X ", tmpMask);
-                    strcat(message, tmpStr);
+                    strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                 }
 
                 tmpCRC+=buffer[i];
                 if ((buffer[i]&0x0f) == 0x00) {
-                    strcat(message, "STOP   ");
+                    strncat(message, "STOP   ", sizeof(message) - strlen(message) - 1);
                     // STOP
                 }
                 if ((buffer[i]&0x0f) == 0x01) {
-                    strcat(message, "HOCH   ");
+                    strncat(message, "HOCH   ", sizeof(message) - strlen(message) - 1);
                     // UP
                 }
 								if ((buffer[i]&0x0f) == 0x02) {
-                    strcat(message, "RUNTER ");
+                    strncat(message, "RUNTER ", sizeof(message) - strlen(message) - 1);
                     // DOWN
                 }
 								if ((buffer[i]&0x0f) == 0x03) {
-                    strcat(message, "POS.1  ");
+                    strncat(message, "POS.1  ", sizeof(message) - strlen(message) - 1);
                     // POSITION 1
                 }
 								if ((buffer[i]&0x0f) == 0x04) {
-                    strcat(message, "POS.2  ");
+                    strncat(message, "POS.2  ", sizeof(message) - strlen(message) - 1);
                     // POSITION 2
                 }
 								if ((buffer[i]&0x0f) == 0x05) {
                     // sprintf(tmpStr, "->POS. ");
-                    strcat(message, "->POS. ");
+                    strncat(message, "->POS. ", sizeof(message) - strlen(message) - 1);
                     // TO POSITION
                 }
 
 								if ((buffer[i] & 0x80) == 0x80) {
+                    if (i + 2 >= length) goto smi_truncated;
                     tmpCRC+=buffer[i+1]+buffer[i+2];
                     sprintf(tmpStr, "Befehlsoption '%02X': %02X ",buffer[i+1],buffer[i+2]);
-                    strcat(message, tmpStr);
+                    strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                     i+=2;
                     // Weitere Befehl
                 }
-								if ((buffer[i] & 0x40) == 0x40) {
+								if (i >= length) goto smi_truncated;
+                if ((buffer[i] & 0x40) == 0x40) {
+                    if (i + 2 >= length) goto smi_truncated;
 									tmpCRC+=buffer[i+1]+buffer[i+2];
 									sprintf(tmpStr, "Daten: %04X = %3d%% ", (buffer[i+1] << 8)+buffer[i+2], (int)(( ((buffer[i+1] << 8)+buffer[i+2]) / 655.35)+0.5));
-									strcat(message, tmpStr);
+									strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
 									i+=2;
 									// DATA [POS.]
 								}
-								if ((buffer[i] & 0x20) == 0x20) {
+								if (i >= length) goto smi_truncated;
+                if ((buffer[i] & 0x20) == 0x20) {
+                    if (i + 1 >= length) goto smi_truncated;
 									tmpCRC+=buffer[i+1];
 									sprintf(tmpStr, "Daten: %3d° ",buffer[i+1]*2);
-									strcat(message, tmpStr);
+									strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
 									i++;
 									// DATA [°]
 								}
                 i++;
+                if (i >= length) goto smi_truncated;
                 tmpCRC+=buffer[i];
                 if (tmpCRC) {
                     sprintf(tmpStr, "\e[31m(%02X %02x)\e[0m", buffer[i], tmpCRC);
                 } else {
                     sprintf(tmpStr, "\e[32m(OK)\e[0m");
                 }
-                strcat(message, tmpStr);
+                strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                 gettimeofday( &tmpTime, (struct timezone *) 0 );
 								syslog(LOG_INFO,"I  %03d \e[1mSMI:%d <- %s\e[0m",(tmpTime.tv_usec/1000) ,port , message);
                 strcpy(message,"");
                 i+=1; // CRC ignorieren
             }
+            if (i >= length) break;
             if ((buffer[i] & 0xe0) == 0x60) {
                 i++;
+                if (i >= length) goto smi_truncated;
                 if ((buffer[i] == 0x05)) {
 									sprintf(message, "Position: ");
                     //Positionsabfrage
+                    if (i + 1 >= length) goto smi_truncated;
                     tmpCRC=((buffer[i-1] + buffer[i] + buffer[i+1]) & 0xff);
                     if (tmpCRC==0x00) {
                         tmpID = buffer[i-1] & 0x0f;
@@ -219,7 +239,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
                         posFlag[port] = 0;
 												diagFlag[port] = 0;
                     }
-                    strcat(message, tmpStr);
+                    strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                     // TODO: check:  syslog(LOG_DEBUG,"<--SMI %s\n", message);
                 }
             }
@@ -233,45 +253,50 @@ int parseSMI(unsigned char * buffer, int length, int port) {
             }
 
             /* ACK (0xFE, 0xFF) */
-						if ((buffer[i] & 0xFE) == 0xFE) {
+						if (i >= length) break;
+            if ((buffer[i] & 0xFE) == 0xFE) {
 							// sprintf(message, "\e[1m\e[32m(ACK) \e[0m ");
 							i++;
 							if (diagFlag[port] == 1) {
+                if (i + 3 >= length) goto smi_truncated;
 								diagFlag[port] = 0;
 								posFlag[port] = 0;
-								strcat(message, "\e[1mStatus:   ");
+								strncat(message, "\e[1mStatus:   ", sizeof(message) - strlen(message) - 1);
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
-									strcat(message, "( HOCH ) ");
+									strncat(message, "( HOCH ) ", sizeof(message) - strlen(message) - 1);
 								} else {
-									strcat(message, "(      ) ");
+									strncat(message, "(      ) ", sizeof(message) - strlen(message) - 1);
 								}
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
-									strcat(message, "(RUNTER) ");
+									strncat(message, "(RUNTER) ", sizeof(message) - strlen(message) - 1);
 								} else {
-									strcat(message, "(      ) ");
+									strncat(message, "(      ) ", sizeof(message) - strlen(message) - 1);
 								}
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
-									strcat(message, "( STOP ) ");
+									strncat(message, "( STOP ) ", sizeof(message) - strlen(message) - 1);
 								} else {
-									strcat(message, "(      ) ");
+									strncat(message, "(      ) ", sizeof(message) - strlen(message) - 1);
 								}
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
-									strcat(message, "\e[31m(NACK)\e[0m ");
+									strncat(message, "\e[31m(NACK)\e[0m ", sizeof(message) - strlen(message) - 1);
 									// strcat(message, "(  ??  ) ");
 								} else {
-									strcat(message, "\e[32m(ACK) \e[0m ");
+									strncat(message, "\e[32m(ACK) \e[0m ", sizeof(message) - strlen(message) - 1);
 									// strcat(message, "(      ) ");
 								}
 							}
             }
 
 						/* Position */
+            if (i >= length) break;
             if (buffer[i]==0xEF) {
                 // mit Position (~ACK)
                 i++;
+                if (i >= length) goto smi_truncated;
                 if ((buffer[i] == 0x45)) {
                     sprintf(message, "Antwort :  ");
                     // Position
+                    if (i + 3 >= length) goto smi_truncated;
                     tmpCRC=((buffer[i-1]+buffer[i]+buffer[i+1]+buffer[i+2]+buffer[i+3])&0xff);
                     if ((tmpCRC == 0x00)) {
                         if (posFlag[port] == 1) {
@@ -289,7 +314,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
                         } else {
                             sprintf(tmpStr, "Position ignoriert ");
                         }
-                        strcat(message, tmpStr);
+                        strncat(message, tmpStr, sizeof(message) - strlen(message) - 1);
                         i += 3;
                     } else {
                         sprintf(message, "Frame Fehler! \e[31m(%02X)\e[0m",tmpCRC);
@@ -306,6 +331,14 @@ int parseSMI(unsigned char * buffer, int length, int port) {
         }
     }
     return EXIT_SUCCESS;
+
+smi_truncated:
+    syslog(LOG_WARNING,
+           "W truncated SMI telegram (port=%d, length=%d)",
+           port, length);
+    posFlag[port] = 0;
+    diagFlag[port] = 0;
+    return EXIT_FAILURE;
 }
 
 void setDrivePos (int bus, int id, unsigned int pos) {
@@ -347,7 +380,7 @@ int handleSMI(int handle, int port) {
 	if (handle <0) {
 		return EXIT_FAILURE;
 	}
-	unsigned char rxBuff[100];
+	unsigned char rxBuff[sizeof(smiRxBuff[0])];
 	int IOReturn=-1;
 	int serialBytes=-1;
 	int bytesSmi=-1;
@@ -357,7 +390,10 @@ int handleSMI(int handle, int port) {
 		syslog(LOG_DEBUG, "D IOReturn=%d (h:%d)", IOReturn, handle);
 	}
 	if (serialBytes>=1) {
-		bytesSmi = read(handle, &rxBuff, serialBytes);
+		if (serialBytes > (int)sizeof(rxBuff)) {
+            serialBytes = (int)sizeof(rxBuff);
+        }
+        bytesSmi = read(handle, rxBuff, (size_t)serialBytes);
 		serialBytes=-1;
 
 		if (bytesSmi == 0) {
@@ -370,10 +406,23 @@ int handleSMI(int handle, int port) {
 			timeval_subtract(&lapsedTime, &actualTime, &smiRxStart[port]);
 			// syslog(LOG_DEBUG, "D SMI:%d (%2d) start:%3d actual:%3d lapsed:%3d\n", port, smiRxCount[port] ,smiRxStart[port].tv_usec/1000, actualTime.tv_usec/1000, lapsedTime.tv_usec/1000);
 			int i;
-			for (i = 0; i < bytesSmi; i++) {
-				smiRxBuff[port][smiRxCount[port]] = rxBuff[i];
-				smiRxCount[port]++;
-			}
+
+            if ((size_t)smiRxCount[port] + (size_t)bytesSmi >
+                    sizeof(smiRxBuff[port])) {
+
+                syslog(LOG_WARNING,
+                    "W SMI receive buffer overflow on port %d "
+                    "(stored=%u, received=%d), discarding frame",
+                    port, (unsigned)smiRxCount[port], bytesSmi);
+
+                smiRxCount[port] = 0;
+                return EXIT_FAILURE;
+            }
+
+            for (i = 0; i < bytesSmi; i++) {
+                smiRxBuff[port][smiRxCount[port]] = rxBuff[i];
+                smiRxCount[port]++;
+            }
 
 
 			// gettimeofday( &tmpTime, (struct timezone *) 0 );

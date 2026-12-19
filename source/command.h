@@ -4,7 +4,7 @@
 
 // #include "configuration.h"
 
-extern COMMAND command[0];
+extern COMMAND command[1];
 extern COMMAND smiCmdBuf[32];
 extern int smiCmdBufCount;
 extern int smiCmdBufStart;

@@ -257,7 +257,7 @@ int flushSwb(int fd) {
 
 int readSwb(int fd, int port) {
 	// TODO: check for start byte 0xF0;
-	unsigned char swbRxBuffer[port][50];
+	unsigned char swbRxBuffer[50] = {0};
 	int IOReturn=-1;
 	int serialBytes=-1;
 	int bytesSwb=-1;
@@ -277,32 +277,39 @@ int readSwb(int fd, int port) {
 	// 		actualSwbTimeout--;
 	// 	}
 	// usleep(100000);
-	if (serialBytes>0) {
+	if (serialBytes > 0) {
+        if (serialBytes > (int)sizeof(swbRxBuffer)) {
+            serialBytes = sizeof(swbRxBuffer);
+        }
 		// if ((actualSwbTimeout>=0)&&(bufferSwbCount>=0)) {
 		// 	/* start receiving and reset timeout */
 		// 	actualSwbTimeout=serialSwbWait;
 		// }
 		/* create temporary buffer for received Bytes */
 		// syslog(LOG_DEBUG, "D serialBytes=%d bytesSwb=%d", serialBytes, bytesSwb);
-		bytesSwb = read(fd, &swbRxBuffer[port], serialBytes);
+		bytesSwb = read(fd, swbRxBuffer, serialBytes);
 		serialBytes=-1;
 		// syslog(LOG_DEBUG, "D serialBytes=%d bytesSwb=%d", serialBytes, bytesSwb);
 		if (bytesSwb == 0) {
 			syslog(LOG_DEBUG, "D data available but no data received (%d)", bytesSwb);
 		}
-		if (bytesSwb > 0) {
+		if (bytesSwb > 0 && bytesSwb < 7) {
+            syslog(LOG_WARNING, "W incomplete SWB telegram (%d bytes)", bytesSwb);
+            return EXIT_FAILURE;
+        }
+        if (bytesSwb >= 7) {
 			// // memcpy(bufferSwb+bufferSwbCount, tmpBuffer, bytesSwb);
 			// // strncpy(bufferSwb+bufferSwbCount, tmpBuffer, bytesSwb);
 			// for (loop=0;loop<bytesSwb;loop++) {
 			// 	rxBuffer[bytesSwb+loop]=tmpBuffer[loop];
-			// syslog(LOG_DEBUG, "D <- %02X %02X %02X %02X %02X %02X %02X", swbRxBuffer[port][0], swbRxBuffer[port][1], swbRxBuffer[port][2], swbRxBuffer[port][3], swbRxBuffer[port][4], swbRxBuffer[port][5], swbRxBuffer[port][6] );
+			// syslog(LOG_DEBUG, "D <- %02X %02X %02X %02X %02X %02X %02X", swbRxBuffer[0], swbRxBuffer[1], swbRxBuffer[2], swbRxBuffer[3], swbRxBuffer[4], swbRxBuffer[5], swbRxBuffer[6] );
 
 			gettimeofday( &tmpTime, (struct timezone *) 0 );
-			crcStat = checkSwbCrc(swbRxBuffer[port], bytesSwb);
+			crcStat = checkSwbCrc(swbRxBuffer, bytesSwb);
 			if (crcStat==EXIT_SUCCESS) {
-				syslog(LOG_DEBUG, "D %03d CMD:  <- %02X %02X %02X %02X %02X %02X %02X \e[32m(OK)\e[0m", (tmpTime.tv_usec/1000), swbRxBuffer[port][0], swbRxBuffer[port][1], swbRxBuffer[port][2], swbRxBuffer[port][3], swbRxBuffer[port][4], swbRxBuffer[port][5], swbRxBuffer[port][6] );
+				syslog(LOG_DEBUG, "D %03d CMD:  <- %02X %02X %02X %02X %02X %02X %02X \e[32m(OK)\e[0m", (tmpTime.tv_usec/1000), swbRxBuffer[0], swbRxBuffer[1], swbRxBuffer[2], swbRxBuffer[3], swbRxBuffer[4], swbRxBuffer[5], swbRxBuffer[6] );
 			} else {
-				syslog(LOG_DEBUG, "D %03d CMD:  <- %02X %02X %02X %02X %02X %02X %02X \e[31m(**)\e[0m", (tmpTime.tv_usec/1000), swbRxBuffer[port][0], swbRxBuffer[port][1], swbRxBuffer[port][2], swbRxBuffer[port][3], swbRxBuffer[port][4], swbRxBuffer[port][5], swbRxBuffer[port][6] );
+				syslog(LOG_DEBUG, "D %03d CMD:  <- %02X %02X %02X %02X %02X %02X %02X \e[31m(**)\e[0m", (tmpTime.tv_usec/1000), swbRxBuffer[0], swbRxBuffer[1], swbRxBuffer[2], swbRxBuffer[3], swbRxBuffer[4], swbRxBuffer[5], swbRxBuffer[6] );
 			}
 
 		}
