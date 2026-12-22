@@ -20,8 +20,8 @@ case $1 in
 		exit 0
 	;;
 	status)
-		### Check package alive.
-		if [ -h "/usr/bin/smi-server" ]; then
+		### Check whether the SMI server process is running.
+		if pidof smi-server >/dev/null 2>&1; then
 			exit 0
 		else
 			exit 1

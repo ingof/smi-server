@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <limits.h>
 #include <string.h>
+#include <strings.h>
 // #include <math.h>
 
 #include "ownfunctions.h"
@@ -11,6 +14,13 @@
 #define LINE_MAX_CHAR 80
 #define SECT_MAX_CHAR 20
 #define STRING_MAX_CHAR 29
+
+/* Drive numbering in logs:
+ *   0..99 -> 00..99
+ *   100+  -> 000..999 (minimum width 3)
+ * Configuration accepts numbers with or without leading zeros.
+ */
+#define DRIVE_NUMBER_WIDTH ((MAX_DRIVES > 100) ? 3 : 2)
 
 char str1[40], str2[40];
 char name[40], value[40];
@@ -44,7 +54,7 @@ void initData(void) {
     for (j = 0; j < MAX_SMI_PORTS; j++) {
       group[i].smiID[j] = 0;
     }
-    for (k = 0; k < (MAX_DRIVES / 32); k++) {
+    for (k = 0; k < (MAX_DRIVES / 16); k++) {
       group[i].driveID[k] = 0;
     }
   }
@@ -59,59 +69,210 @@ void initData(void) {
     serialSwbAck[i] = NO;
   }
   for (i = 0; i < MAX_SMI_PORTS; i++) {
-    syslog(LOG_DEBUG, "D Init Loop -> smi:%d = \'%s\'", i, serialSWB[i]);
+    syslog(LOG_DEBUG, "D Init Loop -> smi:%d = \'%s\'", i, serialSMI[i]);
     strcpy(serialSMI[i], "");
   }
 }
 
 int parseConfFile(void) {
-  char configFile[80]="/var/packages/smi-server/target/share/smi-server.conf";
-  lineCnt=0;
-  fp = fopen (configFile, "r");
+  const char *configFile =
+      "/var/packages/smi-server/target/share/smi-server.conf";
+
+  int ch;
+  int errors = 0;
+  int inComment = 0;
+  int tooLong = 0;
+  size_t len = 0;
+
+  lineCnt = 0;
+
+  fp = fopen(configFile, "r");
+
   if (fp == NULL) {
-    syslog(LOG_ERR, "E Could not open configuration file %s");
-    return 1;
-  } else {
-    syslog(LOG_DEBUG, "D parsing config file: %s", configFile);
-    while((fgets(line,LINE_MAX_CHAR,fp)) != NULL) {
-      lineCnt++;
-      tmp=parseConfLine(line);
+    syslog(LOG_ERR,
+           "E Could not open configuration file %s",
+           configFile);
+    return EXIT_FAILURE;
+  }
+
+  syslog(LOG_DEBUG, "D parsing config file: %s", configFile);
+
+  /*
+   * Configuration rules:
+   *
+   * '#' starts a comment at any position in a line.
+   * Everything after '#' is ignored.
+   *
+   * Comments have no length restriction.
+   * Only active configuration text is length-limited.
+   *
+   * This also works with non-ASCII characters in comments,
+   * because only the ASCII character '#' is examined.
+   */
+  while (1) {
+    ch = fgetc(fp);
+
+    if (ch == '\n' || ch == EOF) {
+      if (ch == '\n' || len > 0 || inComment || tooLong) {
+        line[len] = '\0';
+        lineCnt++;
+
+        if (tooLong) {
+          syslog(LOG_WARNING,
+                 "W %3d: configuration entry too long",
+                 lineCnt);
+          errors++;
+        }
+        else if (parseConfLine(line) != EXIT_SUCCESS) {
+          syslog(LOG_WARNING,
+                 "W %3d: invalid configuration entry",
+                 lineCnt);
+          errors++;
+        }
+      }
+
+      len = 0;
+      inComment = 0;
+      tooLong = 0;
+
+      if (ch == EOF)
+        break;
+
+      continue;
+    }
+
+    /* Ignore bytes following a comment marker. */
+    if (inComment)
+      continue;
+
+    if (ch == '#') {
+      inComment = 1;
+      continue;
+    }
+
+    /* Ignore CR in CRLF line endings. */
+    if (ch == '\r')
+      continue;
+
+    if (len < sizeof(line) - 1) {
+      line[len++] = (char)ch;
+    }
+    else {
+      tooLong = 1;
     }
   }
-  // syslog(LOG_DEBUG, "D line: |%s|",line);
-  fclose(fp);
-  createGroupMask();
-  return 0;
+
+  if (ferror(fp)) {
+    syslog(LOG_ERR, "E Error reading configuration file");
+    errors++;
+  }
+
+  if (fclose(fp) != 0) {
+    syslog(LOG_ERR, "E Error closing configuration file");
+    errors++;
+  }
+
+  fp = NULL;
+
+  if (errors != 0) {
+    syslog(LOG_ERR,
+           "E Configuration contains %d error(s)",
+           errors);
+    return EXIT_FAILURE;
+  }
+
+  return createGroupMask();
 }
 
-int parseConfLine(char* line) {
+int parseConfLine(char* input) {
+  char section[SECT_MAX_CHAR];
+  char *comment;
+  char *openBracket;
+  char *closeBracket;
+  char *equals;
+  char *value;
+  size_t len;
+  int result;
 
-  // skip comments
-  char tmpLine[LINE_MAX_CHAR]="";
-  if (strchr(line, (int) '#') == line ) {
-    strncpy(tmpLine, "  ", 1);
-  }
-  strncat(tmpLine, line, (LINE_MAX_CHAR-1));
-  strtok(tmpLine, "#");
-  strncpy(line,tmpLine, LINE_MAX_CHAR);
+  if (input == NULL)
+    return EXIT_FAILURE;
 
-  // get sections
-  // TODO: fix erreor on sections withoput number extension
-  if ((strchr(line, (int) '[')!=NULL)&&(strchr(line,(int)']')!=NULL)) {
-    char tmpLine[80]="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
-    strncpy(tmpLine, (strchr(line, (int)'[')+1), ((strchr(line,(int)']')-strchr(line, (int) '[')-1)) );
-    tmp=setSection(tmpLine);
-    return(EXIT_SUCCESS);
+  /* Remove comments, preserving the existing '#' syntax. */
+  comment = strchr(input, '#');
+  if (comment != NULL)
+    *comment = '\0';
+
+  /* Ignore empty lines and comment-only lines. */
+  if (strspn(input, " \t\r\n") == strlen(input))
+    return EXIT_SUCCESS;
+
+  /* Parse a section, e.g. [drive:00] or [interface]. */
+  openBracket = strchr(input, '[');
+  closeBracket = strchr(input, ']');
+
+  if (openBracket != NULL || closeBracket != NULL) {
+    if (openBracket == NULL || closeBracket == NULL ||
+        closeBracket <= openBracket + 1) {
+      syslog(LOG_WARNING,
+             "W %3d: invalid configuration section", lineCnt);
+      confSectionName[0] = '\0';
+      confSectionNumber = -1;
+      return EXIT_FAILURE;
+    }
+
+    len = (size_t)(closeBracket - openBracket - 1);
+
+    if (len >= sizeof(section)) {
+      syslog(LOG_WARNING,
+             "W %3d: configuration section too long", lineCnt);
+      confSectionName[0] = '\0';
+      confSectionNumber = -1;
+      return EXIT_FAILURE;
+    }
+
+    memcpy(section, openBracket + 1, len);
+    section[len] = '\0';
+
+    result = setSection(section);
+
+    if (result != EXIT_SUCCESS) {
+      confSectionName[0] = '\0';
+      confSectionNumber = -1;
+    }
+
+    return result;
   }
 
-  // get values
-  if ( strchr(line, (int) '=' ) ) {
-    ptr = strtok(line, "=");
-    ptr2 = strtok(NULL, "\n");
-    tmp=setValue(ptr, ptr2);
-    return(EXIT_SUCCESS);
+  /* Parse a key=value entry. */
+  equals = strchr(input, '=');
+
+  if (equals == NULL)
+    return EXIT_SUCCESS;
+
+  *equals = '\0';
+  value = equals + 1;
+
+  /*
+   * Remove trailing whitespace before a comment or line ending.
+   * Everything after '#' has already been discarded.
+   */
+  len = strlen(value);
+
+  while (len > 0 &&
+         (value[len - 1] == '\n' ||
+          value[len - 1] == '\r' ||
+          value[len - 1] == ' ' ||
+          value[len - 1] == '\t')) {
+    value[--len] = '\0';
   }
-  return(EXIT_SUCCESS);
+
+  if (*input == '\0' || *value == '\0') {
+    syslog(LOG_WARNING,
+           "W %3d: missing configuration key or value", lineCnt);
+    return EXIT_FAILURE;
+  }
+
+  return setValue(input, value);
 }
 
 void displayCreatedGroupMask(void) {
@@ -138,11 +299,15 @@ int createGroupMask(void) {
           // x = (group[i].driveID[j]);
           // myPow(2, k, v);
           // v= 1 << k;
-          if (( ((1 << k) & (group[i].driveID[j])) != 0) && (drive[j * 16 + k].bus >=0)) {
+          if (((1u << k) & group[i].driveID[j]) != 0 &&
+              drive[j * 16 + k].bus >= 0 &&
+              drive[j * 16 + k].bus < MAX_SMI_PORTS &&
+              drive[j * 16 + k].id >= 0 &&
+              drive[j * 16 + k].id < 16) {
             // TODO: check if smi bus exists
             // myPow(2, drive[j * 16 + k].id, v );
             // v = 1 << (drive[j * 16 + k].id);
-            group[i].smiID[drive[j * 16 + k].bus] |= 1 << (drive[j * 16 + k].id);
+            group[i].smiID[drive[j * 16 + k].bus] |= 1u << drive[j * 16 + k].id;
           }
         }
       }
@@ -158,23 +323,46 @@ int setSection(char* section) {
   sectionName = strtok(section, ":");
   sectionNumber = strtok(NULL, ":");
   // TODO handle section without number
-  strncpy(confSectionName, sectionName, SECT_MAX_CHAR);
-  confSectionNumber=atoi(sectionNumber);
-  return(EXIT_SUCCESS);
+  if (sectionName == NULL ||
+      strlen(sectionName) >= sizeof(confSectionName)) {
+    confSectionNumber = -1;
+    return EXIT_FAILURE;
+  }
+
+  strcpy(confSectionName, sectionName);
+
+  if (sectionNumber == NULL) {
+    confSectionNumber =
+        strcasecmp(sectionName, "interface") == 0 ? 0 : -1;
+    return confSectionNumber == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+
+  char *endptr;
+  errno = 0;
+  long number = strtol(sectionNumber, &endptr, 10);
+
+  if (errno != 0 || endptr == sectionNumber ||
+      *endptr != '\0' || number < 0 || number > INT_MAX) {
+    confSectionNumber = -1;
+    return EXIT_FAILURE;
+  }
+
+  confSectionNumber = (int)number;
+  return EXIT_SUCCESS;
 }
 
 int setValue(char* name, char* value) {
   // syslog(LOG_DEBUG, "D setValue: name=%s value=%s section=%d", name, value, confSectionNumber);
-  if (strncmp(confSectionName,"interface", SECT_MAX_CHAR)==0) {
-    setInterface(name, value);
-  } else if (strncmp(confSectionName,"switch", SECT_MAX_CHAR)==0) {
-    setSwitch(name, value);
-  } else if (strncmp(confSectionName,"drive", SECT_MAX_CHAR)==0) {
-    setDrive(name, value);
-  } else if (strncmp(confSectionName,"group", SECT_MAX_CHAR)==0) {
-    setGroup(name, value);
+  if (strcasecmp(confSectionName,"interface")==0) {
+    return setInterface(name, value);
+  } else if (strcasecmp(confSectionName,"switch")==0) {
+    return setSwitch(name, value);
+  } else if (strcasecmp(confSectionName,"drive")==0) {
+    return setDrive(name, value);
+  } else if (strcasecmp(confSectionName,"group")==0) {
+    return setGroup(name, value);
   } else {
-    syslog(LOG_NOTICE, "N %3d: unknown section: \'%s#%s\' , value: \'%s#%s\'", lineCnt, confSectionName, confSectionNumber, name, value);
+    syslog(LOG_NOTICE, "N %3d: unknown section: \'%s#%d\' , value: \'%s#%s\'", lineCnt, confSectionName, confSectionNumber, name, value);
     return(EXIT_FAILURE);
   }
   return(EXIT_SUCCESS);
@@ -185,16 +373,21 @@ int setInterface(char* name, char* value) {
   // syslog(LOG_DEBUG," DEBUG: swbdiff: %d",strncmp( name, "swb:0", SECT_MAX_CHAR ));
   // TODO combine smi- and swb-interface
   if (strncmp(name, "smi:0", SECT_MAX_CHAR) == 0) {
-    strncpy(serialSMI[0], value, STRING_MAX_CHAR);
+    snprintf(serialSMI[0], sizeof(serialSMI[0]), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else if (strncmp(name, "smi:1", SECT_MAX_CHAR) == 0) {
-    strncpy(serialSMI[1], value, STRING_MAX_CHAR);
+    snprintf(serialSMI[1], sizeof(serialSMI[1]), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else if (strncmp(name, "smi:2", SECT_MAX_CHAR) == 0) {
-    strncpy(serialSMI[2], value, STRING_MAX_CHAR);
+    if (MAX_SMI_PORTS <= 2) {
+      syslog(LOG_WARNING,
+             "W SMI port 2 is not configured in this build");
+      return EXIT_FAILURE;
+    }
+    snprintf(serialSMI[2], sizeof(serialSMI[2]), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else if (strncmp(name, "swb:0", SECT_MAX_CHAR) == 0) {
-    strncpy(serialSWB[0], value, STRING_MAX_CHAR);
+    snprintf(serialSWB[0], sizeof(serialSWB[0]), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else if (strncmp(name, "replySWB:0", SECT_MAX_CHAR) == 0) {
     if ((strcmp(value,"yes") == 0) || (strcmp(value,"YES") == 0) || (strcmp(value,"no") == 0) || (strcmp(value,"NO") == 0) ) {
@@ -217,13 +410,13 @@ int setInterface(char* name, char* value) {
     timeoutSWB = atol(value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = %u (not used)", lineCnt, name, timeoutSWB );
   } else if (strncmp(name, "openHABHost", SECT_MAX_CHAR) == 0) {
-    strncpy(openHABHost, value, STRING_MAX_CHAR);
+    snprintf(openHABHost, sizeof(openHABHost), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else if (strncmp(name, "openHABPort", SECT_MAX_CHAR) == 0) {
     openHABPort=atoi(value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = %d", lineCnt, name, openHABPort);
   } else if (strncmp(name, "openHABGet", SECT_MAX_CHAR) == 0) {
-    strncpy(openHABGet, value, STRING_MAX_CHAR);
+    snprintf(openHABGet, sizeof(openHABGet), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
   } else {
     syslog(LOG_NOTICE, "N %3d: unknown interface type: \'%s\'", lineCnt, name );
@@ -237,12 +430,12 @@ int setSwitch(char* name, char* value) {
   // syslog(LOG_DEBUG, "D setSwitch: name=%s value=%s section=%d", name, value, confSectionNumber);
   char* tmpName;
   tmpName = strtok(name, ":");
-  if ((confSectionNumber>31) && (confSectionNumber<0)) {
+  if (confSectionNumber < 0 || confSectionNumber >= MAX_BUTTONS) {
     syslog(LOG_NOTICE, "N SektionNumber \'%d\' of \'%s\' is out of range (0..31)", confSectionNumber, tmpName);
     return (EXIT_FAILURE);
   }
   if (strncmp(tmpName, "name", SECT_MAX_CHAR) == 0) {
-    strncpy(button[confSectionNumber].name, value, STRING_MAX_CHAR);
+    snprintf(button[confSectionNumber].name, sizeof(button[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: switch%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, value);
   }
   else if (strncmp(tmpName, "address", SECT_MAX_CHAR) == 0) {
@@ -261,46 +454,46 @@ int setDrive(char* name, char* value) {
   char* tmpName;
   char* tmpNumber;
   char nameCopy[40];
-  strncpy(nameCopy, name, STRING_MAX_CHAR);
+  snprintf(nameCopy, sizeof(nameCopy), "%.*s", STRING_MAX_CHAR, name);
   tmpName = strtok(nameCopy, ":");
   tmpNumber = strtok(NULL, ":");
 
-  if ((confSectionNumber>=MAX_DRIVES) && (confSectionNumber<0)) {
+  if (confSectionNumber < 0 || confSectionNumber >= MAX_DRIVES) {
     syslog(LOG_NOTICE, "N SektionNumber \'%d\' of \'%s\' is out of range (0..%d)", confSectionNumber, tmpName, MAX_DRIVES);
     return(EXIT_FAILURE);
   }
 
   if (strncmp(tmpName, "name", SECT_MAX_CHAR) == 0) {
-    strncpy(drive[confSectionNumber].name, value, STRING_MAX_CHAR);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].name);
+    snprintf(drive[confSectionNumber].name, sizeof(drive[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].name);
   }
   else if (strncmp(tmpName, "openHABItem", SECT_MAX_CHAR) == 0) {
-    strncpy(drive[confSectionNumber].openHABItem, value, STRING_MAX_CHAR);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].openHABItem);
+    snprintf(drive[confSectionNumber].openHABItem, sizeof(drive[confSectionNumber].openHABItem), "%.*s", STRING_MAX_CHAR, value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].openHABItem);
   }
   else if (strncmp(tmpName, "bus", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].bus = atoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %d", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].bus);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %d", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].bus);
   }
   else if (strncmp(tmpName, "id", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].id = atoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %s", lineCnt, confSectionNumber, tmpName, value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %s", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, value);
   }
   else if (strncmp(tmpName, "address", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].addr = htoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, value);
   }
   else if (strncmp(tmpName, "switchAddress", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].switchAddr.Addr = htoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %04x ", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].switchAddr.Addr);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %04x ", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].switchAddr.Addr);
   }
   else if (strncmp(tmpName, "switchAddress2", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].switchAddr2.Addr = htoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %04x ", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].switchAddr2.Addr);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %04x ", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].switchAddr2.Addr);
   }
   else if (strncmp(tmpName, "direction", SECT_MAX_CHAR) == 0) {
     drive[confSectionNumber].direction = atoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %s", lineCnt, confSectionNumber, tmpName, value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %s", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, value);
   }
   else if (strncmp(tmpName, "controlSwb", SECT_MAX_CHAR) == 0) {
     // TODO: fix this
@@ -310,7 +503,7 @@ int setDrive(char* name, char* value) {
       } else {
         drive[confSectionNumber].controlSwb = NO;
       }
-      syslog(LOG_DEBUG, "D %3d: drive%02d.%s = %d", lineCnt, confSectionNumber, tmpName, drive[confSectionNumber].controlSwb);
+      syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = %d", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].controlSwb);
     } else {
       syslog(LOG_DEBUG, "D %3d: unknown control type \'%s\'", lineCnt, value);
     }
@@ -325,8 +518,29 @@ int setDrive(char* name, char* value) {
   //   syslog(LOG_DEBUG, "D %3d: drive%02d.%s = \'%s\'", lineCnt, confSectionNumber, name, value);
   // }
   else if (strncmp(tmpName, "position", SECT_MAX_CHAR) == 0) {
-    drive[confSectionNumber].storedPos[atoi(tmpNumber)] = htoi(value);
-    syslog(LOG_DEBUG, "D %3d: drive%02d.%s:%s = \'%s\'", lineCnt, confSectionNumber, tmpName, tmpNumber, value);
+    /*
+     * Configuration: position:1 and position:2 (1-based).
+     * Internal array: storedPos[0] and storedPos[1] (0-based).
+     *
+     * Mapping:
+     *   position:1 -> storedPos[0]
+     *   position:2 -> storedPos[1]
+     *
+     * No additional positions are supported.
+     */
+    if (tmpNumber == NULL ||
+        (strcmp(tmpNumber, "1") != 0 &&
+         strcmp(tmpNumber, "2") != 0)) {
+      syslog(LOG_WARNING,
+             "W %3d: invalid position index (allowed: 1 or 2)",
+             lineCnt);
+      return EXIT_FAILURE;
+    }
+
+    int positionIndex = tmpNumber[0] - '1';
+
+    drive[confSectionNumber].storedPos[positionIndex] = htoi(value);
+    syslog(LOG_DEBUG, "D %3d: drive%0*d.%s:%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, tmpNumber, value);
   }
   else {
     syslog(LOG_NOTICE, "N %3d: unknown drive item \'%s\'", lineCnt, tmpName);
@@ -340,22 +554,21 @@ int setGroup(char* name, char* value) {
   char* tmpName;
   char* tmpNumber;
   char nameCopy[40];
-  strncpy(nameCopy, name, STRING_MAX_CHAR);
+  snprintf(nameCopy, sizeof(nameCopy), "%.*s", STRING_MAX_CHAR, name);
   tmpName = strtok(nameCopy, ":");
   tmpNumber = strtok(NULL, ":");
-  int i;
 
-  if ((confSectionNumber>15) && (confSectionNumber<0)) {
+  if (confSectionNumber < 0 || confSectionNumber >= MAX_GROUPS) {
     syslog(LOG_NOTICE, "N SektionNumber \'%d\' of \'%s\' is out of range (0..15)", confSectionNumber, tmpName);
     return(EXIT_FAILURE);
   }
 
   if (strncmp(tmpName, "name", SECT_MAX_CHAR) == 0) {
-    strncpy(group[confSectionNumber].name, value, STRING_MAX_CHAR);
+    snprintf(group[confSectionNumber].name, sizeof(group[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: group%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, group[confSectionNumber].name);
   }
   else if (strncmp(tmpName, "openHABItem", SECT_MAX_CHAR) == 0) {
-    strncpy(group[confSectionNumber].openHABItem, value, STRING_MAX_CHAR);
+    snprintf(group[confSectionNumber].openHABItem, sizeof(group[confSectionNumber].openHABItem), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: group%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, group[confSectionNumber].openHABItem);
   }
 
@@ -383,17 +596,73 @@ int setGroup(char* name, char* value) {
   //   syslog(LOG_DEBUG, "D %3d: group%02d.%s:%s = %u", lineCnt, confSectionNumber, tmpName, tmpNumber, group[confSectionNumber].smiID[atoi(tmpNumber)]);
   // }
   else if (strncmp(tmpName, "driveID", SECT_MAX_CHAR) == 0) {
-    if (atoi(tmpNumber) >= MAX_DRIVES / 16) {
-      syslog(LOG_NOTICE, "N driveID \'%d\' of \'%s\' is out of range (0..%d)", tmpNumber, tmpName, MAX_DRIVES / 16);
-      return(EXIT_FAILURE);
+    /*
+     * driveID numbering is 0-based in configuration and internally.
+     *
+     * Each driveID mask represents 16 global drive numbers:
+     *   driveID:0 -> driveID[0] -> drives  0..15
+     *   driveID:1 -> driveID[1] -> drives 16..31
+     *
+     * Number of masks:
+     *   MAX_DRIVES / DRIVES_PER_SMI_PORT
+     *
+     * The actual SMI bus is configured separately via drive[].bus.
+     *
+     * Binary masks contain at most 16 digits (0 or 1).
+     * The leftmost digit is the most significant bit.
+     */
+    if (tmpNumber == NULL) {
+      syslog(LOG_WARNING,
+             "W %3d: missing driveID index", lineCnt);
+      return EXIT_FAILURE;
     }
-    group[confSectionNumber].driveID[atoi(tmpNumber)] = 0;
-    for (i =strlen(value); i > 0; i--) {
-      if (value[strlen(value) - i] == 49) {
-        group[confSectionNumber].driveID[atoi(tmpNumber)] |= 1 << i - 1;
-      }
+
+    char *endptr;
+    errno = 0;
+    long maskIndex = strtol(tmpNumber, &endptr, 10);
+
+    if (errno != 0 || endptr == tmpNumber ||
+        *endptr != '\0' ||
+        maskIndex < 0 ||
+        maskIndex >= MAX_DRIVES / DRIVES_PER_SMI_PORT) {
+      syslog(LOG_WARNING,
+             "W %3d: invalid driveID index '%s'",
+             lineCnt, tmpNumber);
+      return EXIT_FAILURE;
     }
-    syslog(LOG_DEBUG, "D %3d: group%02d.%s:%s = %u", lineCnt, confSectionNumber, tmpName, tmpNumber, group[confSectionNumber].driveID[atoi(tmpNumber)]);
+
+    const char *bits = value;
+
+    while (*bits == ' ' || *bits == '\t')
+      bits++;
+
+    size_t bitLength = strspn(bits, "01");
+    const char *tail = bits + bitLength;
+
+    while (*tail == ' ' || *tail == '\t' || *tail == '\r')
+      tail++;
+
+    if (bitLength == 0 ||
+        bitLength > DRIVES_PER_SMI_PORT ||
+        *tail != '\0') {
+      syslog(LOG_WARNING,
+             "W %3d: invalid driveID mask", lineCnt);
+      return EXIT_FAILURE;
+    }
+
+    unsigned int mask = 0;
+    size_t bit;
+
+    for (bit = 0; bit < bitLength; bit++) {
+      mask = (mask << 1) | (unsigned int)(bits[bit] - '0');
+    }
+
+    group[confSectionNumber].driveID[maskIndex] = mask;
+
+    syslog(LOG_DEBUG,
+           "D %3d: group%02d.%s:%s = %u",
+           lineCnt, confSectionNumber,
+           tmpName, tmpNumber, mask);
   }
   else {
     syslog(LOG_NOTICE, "N %3d: unknown group item \'%s\'", lineCnt, tmpName);

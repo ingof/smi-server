@@ -145,6 +145,17 @@ int main(int argc, char *argv[]) {
 	initData();
 	tmp=parseConfFile();
 
+	/*
+	 * Do not start the server with an invalid or
+	 * incomplete configuration.
+	 */
+	if (tmp != EXIT_SUCCESS) {
+		syslog(LOG_ERR,
+		       "E Configuration invalid - SMI server startup aborted");
+		closelog();
+		return EXIT_FAILURE;
+	}
+
 	// syslog(LOG_EMERG,   "P: A panic condition. This is normally broadcast to all users.");
 	// syslog(LOG_ALERT,   "A: A condition that should be corrected immediately, such as a corrupted system database.");
 	// syslog(LOG_CRIT,    "C: Critical conditions, e.g., hard device errors.");
