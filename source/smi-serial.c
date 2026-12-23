@@ -354,13 +354,11 @@ void setDrivePos (int bus, int id, unsigned int pos) {
 				 gettimeofday( &tmpTime, (struct timezone *) 0 );
 				 syslog(LOG_DEBUG, "D %03d \e[1mDRIVE:%2d Bus:%2d ID:%3d, Pos=%04X\e[0m", (tmpTime.tv_usec/1000), i, drive[i].bus, drive[i].id ,drive[i].actualPos);
 				 // TODO: enable update if server present
-				 char tmpHost[30]="192.168.1.218";
-				 int tmpPort=8080;
 				 char tmpUrl[50];
 				 sprintf(tmpUrl, "%s%s=%03d",openHABGet,drive[i].openHABItem, (int)(( drive[i].actualPos / 655.35)+0.5));
 				 gettimeofday( &tmpTime, (struct timezone *) 0 );
 				 //syslog(LOG_INFO,"I  %03d \e[1;35mupdate \'%s\': \t\t%s:%d%s [<-%d]\e[0m", (tmpTime.tv_usec/1000), drive[i].name, tmpHost, tmpPort, tmpUrl, sendGetRequest(sendSmi, openHABPort, tmpUrl) );
-				 syslog(LOG_INFO,"I  %03d \e[1;35mupdate \'%s\': \t\t%s:%d%s [<-%d]\e[0m", (tmpTime.tv_usec/1000), drive[i].name, tmpHost, tmpPort, tmpUrl, sendGetRequest(openHABHost, openHABPort, tmpUrl) );
+				 syslog(LOG_INFO,"I  %03d \e[1;35mupdate \'%s\': \t\t%s:%d%s [<-%d]\e[0m", (tmpTime.tv_usec/1000), drive[i].name, openHABHost, openHABPort, tmpUrl, sendGetRequest(openHABHost, openHABPort, tmpUrl) );
 				 break;
 			 }
 		 } else {

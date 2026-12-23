@@ -12,8 +12,8 @@
 #define MAX_GROUPS 16
 #define MAX_BUTTONS 24
 #define BUILD_VERSION "0.1.0"
-#define BUILD_COUNT "80"
-#define BUILD_DATE "Mon 21. Dec 2026 14:13:53"
+#define BUILD_COUNT "81"
+#define BUILD_DATE "Wed 23. Dec 2026 06:24:58"
 
 
 #endif /* configuration.h */

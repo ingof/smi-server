@@ -434,73 +434,100 @@ void extractData(char *name, char *value) {
 
 int sendGetRequest(char * host, int port, char * url) {
   // TODO freeze after DEBUG: Error Connecting
-  int responseCode=0;
+  int responseCode = 0;
   char request[1000];
   struct timeval tmpTime;
   struct hostent *server;
   struct sockaddr_in serveraddr;
-  // TODO: check the replacement of 'bzero' and 'bcopy'
   int tcpSocket = socket(AF_INET, SOCK_STREAM, 0);
+
   if (tcpSocket < 0) {
-    gettimeofday( &tmpTime, (struct timezone *) 0 );
-    syslog(LOG_ERR, "E %03d Error opening socket\e[0m",(tmpTime.tv_usec/1000));
+    int saved_errno = errno;
+    gettimeofday(&tmpTime, NULL);
+    syslog(LOG_ERR, "E %03d TCP socket failed: %s",
+           (tmpTime.tv_usec / 1000), strerror(saved_errno));
     return EXIT_FAILURE;
-  } else {
-    gettimeofday( &tmpTime, (struct timezone *) 0 );
-    //syslog(LOG_DEBUG, "D %03d Successfully opened socket\e[0m",(tmpTime.tv_usec/1000));
   }
+
   server = gethostbyname(host);
   if (server == NULL) {
-    gettimeofday( &tmpTime, (struct timezone *) 0 );
-    syslog(LOG_ERR, "E %03d gethostbyname() failed\e[0m",(tmpTime.tv_usec/1000));
+    gettimeofday(&tmpTime, NULL);
+    syslog(LOG_ERR, "E %03d DNS lookup failed: host=%s",
+           (tmpTime.tv_usec / 1000), host);
+    close(tcpSocket);
     return EXIT_FAILURE;
-  // } else {
-  //     unsigned int j = 0;
-  //     while (server -> h_addr_list[j] != NULL){
-  //         gettimeofday( &tmpTime, (struct timezone *) 0 );
-  //         syslog(LOG_DEBUG, "D %03d %s => %s\e[0m",(tmpTime.tv_usec/1000) ,server->h_name , inet_ntoa(*(struct in_addr*)(server -> h_addr_list[j])));
-  //         j++;
-  //     }
   }
+
   bzero((char *) &serveraddr, sizeof(serveraddr));
+
   serveraddr.sin_family = AF_INET;
-  bcopy((char *)server->h_addr, (char *)&serveraddr.sin_addr.s_addr, server->h_length);
+  bcopy((char *)server->h_addr,
+        (char *)&serveraddr.sin_addr.s_addr, server->h_length);
   serveraddr.sin_port = htons(port);
-  if (connect(tcpSocket, (struct sockaddr *) &serveraddr, sizeof(serveraddr)) < 0) {
-      gettimeofday( &tmpTime, (struct timezone *) 0 );
-      syslog(LOG_ERR, "E %03d Error Connecting\e[0m",(tmpTime.tv_usec/1000));
-      return EXIT_FAILURE;
-  } else {
-      gettimeofday( &tmpTime, (struct timezone *) 0 );
-      // syslog(LOG_DEBUG, "D %03d Successfully Connected\e[0m",(tmpTime.tv_usec/1000));
+    if (connect(tcpSocket, (struct sockaddr *) &serveraddr,
+              sizeof(serveraddr)) < 0) {
+    int saved_errno = errno;
+    gettimeofday(&tmpTime, NULL);
+    syslog(LOG_ERR, "E %03d TCP connect failed: %s:%d (%s)",
+           (tmpTime.tv_usec / 1000),
+           host, port, strerror(saved_errno));
+    close(tcpSocket);
+    return EXIT_FAILURE;
   }
-  bzero(request, 1000);
-  sprintf(request, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", url, host);
-  // syslog(LOG_DEBUG, "D\n%s", request);
+
+  int requestLen = snprintf(request, sizeof(request),
+                          "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n",
+                          url, host);
+
+  if (requestLen < 0 || (size_t)requestLen >= sizeof(request)) {
+    syslog(LOG_ERR, "E HTTP request too long: host=%s", host);
+    close(tcpSocket);
+    return EXIT_FAILURE;
+  }
+
   if (send(tcpSocket, request, strlen(request), 0) < 0) {
-      gettimeofday( &tmpTime, (struct timezone *) 0 );
-      syslog(LOG_ERR, "E %03d Error with send()\e[0m",(tmpTime.tv_usec/1000));
-      return EXIT_FAILURE;
-  } else {
-      gettimeofday( &tmpTime, (struct timezone *) 0 );
-      // syslog(LOG_DEBUG, "D %03d Successfully sent html fetch request\e[0m",(tmpTime.tv_usec/1000));
+    int saved_errno = errno;
+    gettimeofday(&tmpTime, NULL);
+    syslog(LOG_ERR, "E %03d TCP send failed: %s:%d (%s)",
+           (tmpTime.tv_usec / 1000),
+           host, port, strerror(saved_errno));
+    close(tcpSocket);
+    return EXIT_FAILURE;
   }
-  bzero(request, 1000);
-  recv(tcpSocket, request, 999, 0);
-  // syslog(LOG_DEBUG, "D\n %s", request);
-  char *ptr;
-  ptr= strtok(request, " ");
-  if (strstr(request, "HTTP/1.")) {
-    ptr= strtok(NULL, " ");
-    responseCode=atoi(ptr);
-    gettimeofday( &tmpTime, (struct timezone *) 0 );
-    // syslog(LOG_DEBUG, "D %03d HTTP-header gefunden\e[0m",(tmpTime.tv_usec/1000));
-  } else {
-    gettimeofday( &tmpTime, (struct timezone *) 0 );
-    syslog(LOG_ERR, "E %03d kein HTTP-header gefunden\e[0m",(tmpTime.tv_usec/1000));
+
+  ssize_t received;
+  unsigned int httpMajor, httpMinor;
+
+  received = recv(tcpSocket, request, sizeof(request) - 1, 0);
+
+  if (received <= 0) {
+    int saved_errno = errno;
+    if (received < 0) {
+      syslog(LOG_ERR, "E HTTP receive failed: %s:%d (%s)",
+             host, port, strerror(saved_errno));
+    } else {
+      syslog(LOG_ERR, "E HTTP connection closed without response: %s:%d",
+             host, port);
+    }
+    close(tcpSocket);
+    return EXIT_FAILURE;
   }
-  gettimeofday( &tmpTime, (struct timezone *) 0 );
-  syslog(LOG_DEBUG, "D %03d Status=\'%d\'\e[0m",(tmpTime.tv_usec/1000), responseCode);
+
+  request[received] = '\0';
+
+  if (sscanf(request, "HTTP/%u.%u %d",
+             &httpMajor, &httpMinor, &responseCode) != 3 ||
+      responseCode < 100 || responseCode > 599) {
+    syslog(LOG_ERR, "E Invalid HTTP response: %s:%d",
+           host, port);
+    close(tcpSocket);
+    return EXIT_FAILURE;
+  }
+
+  gettimeofday(&tmpTime, NULL);
+  syslog(LOG_DEBUG, "D %03d Status='%d'",
+         (tmpTime.tv_usec / 1000), responseCode);
+
   close(tcpSocket);
   return responseCode;
 }
