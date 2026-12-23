@@ -73,7 +73,9 @@ if (smiRxCount[port] > 0) {
 	timeval_subtract(&lapsedTime, &actualTime, &smiRxStart[port]);
 	//syslog(LOG_DEBUG, "D S:%u,%06u a:%u,%06u l:%u,%06u SMI <- (%2d)", (smiRxStart[port].tv_sec), (smiRxStart[port].tv_usec), (actualTime.tv_sec), (actualTime.tv_usec), (lapsedTime.tv_sec), (lapsedTime.tv_usec),   smiRxCount[port]  );
 	// 5ms lapsed since last received data ???
-	if (lapsedTime.tv_usec > timeoutSMI) {
+
+
+	if (lapsedTime.tv_sec > 0 || lapsedTime.tv_usec > timeoutSMI) {
 		parseSMI(smiRxBuff[port], smiRxCount[port], port);
 		int i;
 		char bufMsg[300]="";
@@ -333,12 +335,34 @@ int parseSMI(unsigned char * buffer, int length, int port) {
     return EXIT_SUCCESS;
 
 smi_truncated:
-    syslog(LOG_WARNING,
-           "W truncated SMI telegram (port=%d, length=%d)",
-           port, length);
+    {
+        char hexData[3 * 64 + 1];
+        size_t used = 0;
+        int n;
+
+        hexData[0] = '\0';
+
+        for (j = 0; j < length; j++) {
+            n = snprintf(hexData + used,
+                         sizeof(hexData) - used,
+                         "%02X ", buffer[j]);
+
+            if (n < 0 || (size_t)n >= sizeof(hexData) - used)
+                break;
+
+            used += (size_t)n;
+        }
+
+        syslog(LOG_WARNING,
+               "W truncated SMI telegram "
+               "(port=%d, length=%d, offset=%d, data=%s)",
+               port, length, i, hexData);
+    }
+
     posFlag[port] = 0;
     diagFlag[port] = 0;
     return EXIT_FAILURE;
+
 }
 
 void setDrivePos (int bus, int id, unsigned int pos) {
