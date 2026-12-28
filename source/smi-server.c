@@ -322,8 +322,15 @@ int main(int argc, char *argv[]) {
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
 			checkSMI(i);
 		}
-		/* Process MQTT without blocking SMI communication. */
+		/* MQTT receives into its own FIFO. Dispatch after mqtt_sync(). */
 		handleMQTT();
+		{
+			COMMAND mqttCommand;
+			if (mqttPopCommand(&mqttCommand)) {
+				command[0] = mqttCommand;
+				handleCommand();
+			}
+		}
 		/* wait 0,1ms */
 		usleep(10);
 		// usleep(500);
