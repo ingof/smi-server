@@ -333,8 +333,25 @@ int main(int argc, char *argv[]) {
 		{
 			COMMAND mqttCommand;
 			if (mqttPopCommand(&mqttCommand)) {
-				command[0] = mqttCommand;
-				handleCommand();
+				int driveIndex = mqttCommand.id;
+				/* Unconfigured drives and unopened interfaces must not
+				 * reach handleCommand(), which performs serial writes. */
+				if (driveIndex < 0 || driveIndex >= MAX_DRIVES ||
+				    drive[driveIndex].bus < 0 ||
+				    drive[driveIndex].bus >= MAX_SMI_PORTS ||
+				    drive[driveIndex].id < 0 ||
+				    drive[driveIndex].id >= DRIVES_PER_SMI_PORT) {
+					syslog(LOG_WARNING, "W MQTT drive %d not configured", driveIndex);
+				} else if (drive[driveIndex].controlSwb &&
+				           fdSWB[0] < 0) {
+					syslog(LOG_WARNING, "W MQTT SWB interface unavailable");
+				} else if (!drive[driveIndex].controlSwb &&
+				           fdSMI[drive[driveIndex].bus] < 0) {
+					syslog(LOG_WARNING, "W MQTT SMI interface unavailable");
+				} else {
+					command[0] = mqttCommand;
+					handleCommand();
+				}
 			}
 		}
 		/* wait 0,1ms */
