@@ -46,8 +46,6 @@ static unsigned char mqttReceiveBuffer[MQTT_BUFFER_SIZE];
 
 static int mqttInitialized = 0;
 static int mqttSessionStarted = 0;
-static int mqttConnackReceived = 0;
-static int mqttSubackReceived = 0;
 
 /* Bounded FIFO: no blocking SMI I/O inside MQTT callbacks. */
 #define MQTT_COMMAND_QUEUE_SIZE 16
@@ -312,8 +310,6 @@ static void mqttReconnectCallback(
 
     mqttConnecting = 0;
     mqttSessionStarted = 0;
-    mqttConnackReceived = 0;
-    mqttSubackReceived = 0;
 
     mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
 }
@@ -448,25 +444,13 @@ void handleMQTT(void)
         /* Process incoming and outgoing MQTT packets. */
         enum MQTTErrors mqttResult = mqtt_sync(&mqttClient);
 
-if (mqttResult == MQTT_OK) {
-    if (!mqttConnackReceived &&
-        mqtt_mq_find(&mqttClient.mq,
-                     MQTT_CONTROL_CONNECT, NULL) == NULL) {
-
-        mqttConnackReceived = 1;
-        syslog(LOG_INFO, "I MQTT broker connection accepted");
-    }
-
-    if (mqttConnackReceived &&
-        !mqttSubackReceived &&
-        mqtt_mq_find(&mqttClient.mq,
-                     MQTT_CONTROL_SUBSCRIBE, NULL) == NULL) {
-
-        mqttSubackReceived = 1;
-        syslog(LOG_INFO,
-               "I MQTT subscribed: smi/drive/+/set");
-    }
-}
+/*
+         * MQTT-C removes completed queue entries. Absence of CONNECT
+         * or SUBSCRIBE in the queue is therefore not reliable proof
+         * that CONNACK or SUBACK was received. In particular, never
+         * log a confirmed subscription based on queue absence.
+         * mqtt_sync() reports rejected CONNACK/SUBACK as errors.
+         */
 
         if (mqttResult != MQTT_OK) {
             syslog(LOG_WARNING,
@@ -480,9 +464,7 @@ if (mqttResult == MQTT_OK) {
 
             mqttConnecting = 0;
             mqttSessionStarted = 0;
-            mqttConnackReceived = 0;
-            mqttSubackReceived = 0;
-            mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
+                            mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
         }
 
 
