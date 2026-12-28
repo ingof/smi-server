@@ -15,7 +15,12 @@ extern int tcpControlPort;
 extern int openHABPort;
 extern char openHABGet[30];
 extern char openHABHost[30];
-
+/* MQTT configuration */
+extern int mqttEnabled;
+extern char mqttHost[64];
+extern int mqttPort;
+extern char mqttUser[40];
+extern char mqttPassword[64];
 
 
 /* functions */

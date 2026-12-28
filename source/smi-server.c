@@ -45,6 +45,8 @@
 #include "ownfunctions.c"
 #include "command.c"
 
+#include "smi-mqtt.h"
+
 // #include <unistd.h>			/* getpwd() */
 
 DRIVE drive[MAX_DRIVES];
@@ -61,6 +63,12 @@ int tcpControlPort=8088;
 int openHABPort=8088;
 char openHABHost[30];
 char openHABGet[30];
+/* MQTT configuration */
+int mqttEnabled = 0;
+char mqttHost[64] = "";
+int mqttPort = 1883;
+char mqttUser[40] = "";
+char mqttPassword[64] = "";
 char serialSMI[MAX_SMI_PORTS][40];
 char serialSWB[MAX_SWB_PORTS][40];
 int serialSwbAck[MAX_SWB_PORTS];
@@ -155,6 +163,22 @@ int main(int argc, char *argv[]) {
 		closelog();
 		return EXIT_FAILURE;
 	}
+    /* Validate MQTT configuration */
+    if (mqttEnabled) {
+        if (mqttHost[0] == '\0' ||
+            mqttUser[0] == '\0' ||
+            mqttPassword[0] == '\0') {
+
+            syslog(LOG_ERR,
+                   "E MQTT enabled but configuration incomplete");
+            closelog();
+            return EXIT_FAILURE;
+        }
+
+        syslog(LOG_INFO,
+               "I MQTT configured: broker=%s:%d user=%s",
+               mqttHost, mqttPort, mqttUser);
+    }
 
 	// syslog(LOG_EMERG,   "P: A panic condition. This is normally broadcast to all users.");
 	// syslog(LOG_ALERT,   "A: A condition that should be corrected immediately, such as a corrupted system database.");
@@ -169,6 +193,8 @@ int main(int argc, char *argv[]) {
 	for (i = 0; i < MAX_SWB_PORTS; i++) fdSWB[i] = -1;
     for (i = 0; i < MAX_SMI_PORTS; i++) fdSMI[i] = -1;
 
+    /* Initialize MQTT after configuration has been loaded. */
+    initMQTT();
     mySocket=initWebserver(tcpControlPort);
 	command[0].id = -1;
 	command[0].group = -1;
@@ -296,10 +322,13 @@ int main(int argc, char *argv[]) {
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
 			checkSMI(i);
 		}
+		/* Process MQTT without blocking SMI communication. */
+		handleMQTT();
 		/* wait 0,1ms */
 		usleep(10);
 		// usleep(500);
 	}
+	closeMQTT();
 	closeWebserver(mySocket);
 	closeSerialSwb(serialSWB[0]);
 

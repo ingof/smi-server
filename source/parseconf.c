@@ -409,6 +409,52 @@ int setInterface(char* name, char* value) {
   } else if (strncmp(name, "timeoutSWB", SECT_MAX_CHAR) == 0) {
     timeoutSWB = atol(value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = %u (not used)", lineCnt, name, timeoutSWB );
+  } else if (strcmp(name, "mqttEnabled") == 0) {
+    if (strcasecmp(value, "yes") == 0) {
+      mqttEnabled = 1;
+    } else if (strcasecmp(value, "no") == 0) {
+      mqttEnabled = 0;
+    } else {
+      syslog(LOG_WARNING, "W Invalid mqttEnabled value");
+      return EXIT_FAILURE;
+    }
+    syslog(LOG_DEBUG, "D MQTT enabled: %d", mqttEnabled);
+
+  } else if (strcmp(name, "mqttHost") == 0) {
+    if (strlen(value) >= sizeof(mqttHost)) {
+      syslog(LOG_WARNING, "W MQTT host too long");
+      return EXIT_FAILURE;
+    }
+    strcpy(mqttHost, value);
+
+  } else if (strcmp(name, "mqttPort") == 0) {
+    char *endptr;
+    long port;
+
+    errno = 0;
+    port = strtol(value, &endptr, 10);
+
+    if (errno != 0 || endptr == value ||
+        *endptr != '\0' || port < 1 || port > 65535) {
+      syslog(LOG_WARNING, "W Invalid MQTT port");
+      return EXIT_FAILURE;
+    }
+
+    mqttPort = (int)port;
+
+  } else if (strcmp(name, "mqttUser") == 0) {
+    if (strlen(value) >= sizeof(mqttUser)) {
+      syslog(LOG_WARNING, "W MQTT username too long");
+      return EXIT_FAILURE;
+    }
+    strcpy(mqttUser, value);
+
+  } else if (strcmp(name, "mqttPassword") == 0) {
+    if (strlen(value) >= sizeof(mqttPassword)) {
+      syslog(LOG_WARNING, "W MQTT password too long");
+      return EXIT_FAILURE;
+    }
+    strcpy(mqttPassword, value);
   } else if (strncmp(name, "openHABHost", SECT_MAX_CHAR) == 0) {
     snprintf(openHABHost, sizeof(openHABHost), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = \'%s\'", lineCnt, name, value );
