@@ -409,6 +409,16 @@ int setInterface(char* name, char* value) {
   } else if (strncmp(name, "timeoutSWB", SECT_MAX_CHAR) == 0) {
     timeoutSWB = atol(value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = %u (not used)", lineCnt, name, timeoutSWB );
+  } else if (strcmp(name, "webEnabled") == 0) {
+    if (strcasecmp(value, "yes") == 0) {
+      webEnabled = 1;
+    } else if (strcasecmp(value, "no") == 0) {
+      webEnabled = 0;
+    } else {
+      syslog(LOG_WARNING, "W Invalid webEnabled value");
+      return EXIT_FAILURE;
+    }
+    syslog(LOG_DEBUG, "D Webserver enabled: %d", webEnabled);
   } else if (strcmp(name, "mqttEnabled") == 0) {
     if (strcasecmp(value, "yes") == 0) {
       mqttEnabled = 1;
