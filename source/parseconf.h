@@ -12,6 +12,7 @@ extern int serialSwbAck[MAX_SWB_PORTS];
 extern long timeoutSMI;
 extern long timeoutSWB;
 extern int tcpControlPort;
+extern int webEnabled;
 extern int openHABPort;
 extern char openHABGet[30];
 extern char openHABHost[30];
