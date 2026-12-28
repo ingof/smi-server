@@ -7,6 +7,9 @@
 
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
+#include "configuration.h"
+#include "typesdef.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -45,6 +48,24 @@ static int mqttInitialized = 0;
 static int mqttSessionStarted = 0;
 static int mqttConnackReceived = 0;
 static int mqttSubackReceived = 0;
+
+/* Bounded FIFO: no blocking SMI I/O inside MQTT callbacks. */
+#define MQTT_COMMAND_QUEUE_SIZE 16
+static COMMAND mqttCommandQueue[MQTT_COMMAND_QUEUE_SIZE];
+static unsigned int mqttQueueHead = 0;
+static unsigned int mqttQueueTail = 0;
+static unsigned int mqttQueueCount = 0;
+
+int mqttPopCommand(COMMAND *out)
+{
+    if (out == NULL || mqttQueueCount == 0)
+        return 0;
+    *out = mqttCommandQueue[mqttQueueHead];
+    mqttQueueHead = (mqttQueueHead + 1) % MQTT_COMMAND_QUEUE_SIZE;
+    mqttQueueCount--;
+    return 1;
+}
+
 
 /*
  * Start a non-blocking TCP connection.
@@ -190,22 +211,85 @@ if (time(NULL) - mqttConnectStarted >= MQTT_CONNECT_TIMEOUT) {
     return -1;
 }
 
-/* Called by MQTT-C when a PUBLISH message is received. */
+/* Receive a command without treating broker buffers as C strings. */
 static void mqttMessageReceived(
     void **state,
     struct mqtt_response_publish *publish)
 {
-    (void)state;
+    static const char prefix[] = "smi/drive/";
+    static const char suffix[] = "/set";
+    const char *topic;
+    const char *payload;
+    size_t topicLen, payloadLen, i, digitEnd;
+    unsigned int id = 0;
+    int action = -1;
+    COMMAND incoming;
 
-    if (publish == NULL)
+    (void)state;
+    if (publish == NULL || publish->topic_name == NULL ||
+        publish->application_message == NULL)
         return;
 
-    syslog(LOG_INFO,
-           "I MQTT received topic=%.*s payload=%.*s",
-           (int)publish->topic_name_size,
-           (const char *)publish->topic_name,
-           (int)publish->application_message_size,
-           (const char *)publish->application_message);
+    /* Avoid unintended movement from stale retained broker messages. */
+    if (publish->retain_flag) {
+        syslog(LOG_WARNING, "W MQTT retained command ignored");
+        return;
+    }
+
+    topic = (const char *)publish->topic_name;
+    payload = (const char *)publish->application_message;
+    topicLen = publish->topic_name_size;
+    payloadLen = publish->application_message_size;
+
+    if (topicLen <= sizeof(prefix) - 1 + sizeof(suffix) - 1 ||
+        memcmp(topic, prefix, sizeof(prefix) - 1) != 0 ||
+        memcmp(topic + topicLen - (sizeof(suffix) - 1),
+               suffix, sizeof(suffix) - 1) != 0) {
+        syslog(LOG_WARNING, "W MQTT command topic invalid");
+        return;
+    }
+
+    digitEnd = topicLen - (sizeof(suffix) - 1);
+    for (i = sizeof(prefix) - 1; i < digitEnd; ++i) {
+        unsigned int digit;
+        if (topic[i] < '0' || topic[i] > '9') {
+            syslog(LOG_WARNING, "W MQTT drive ID invalid");
+            return;
+        }
+        digit = (unsigned int)(topic[i] - '0');
+        if (id > (MAX_DRIVES - 1) / 10 ||
+            id * 10 + digit >= MAX_DRIVES) {
+            syslog(LOG_WARNING, "W MQTT drive ID out of range");
+            return;
+        }
+        id = id * 10 + digit;
+    }
+
+    if (payloadLen == 2 && strncasecmp(payload, "UP", 2) == 0)
+        action = 1;
+    else if (payloadLen == 4 && strncasecmp(payload, "DOWN", 4) == 0)
+        action = 2;
+    else if (payloadLen == 4 && strncasecmp(payload, "STOP", 4) == 0)
+        action = 0;
+    else {
+        syslog(LOG_WARNING, "W MQTT command payload invalid");
+        return;
+    }
+
+    if (mqttQueueCount >= MQTT_COMMAND_QUEUE_SIZE) {
+        syslog(LOG_WARNING, "W MQTT command queue full; command discarded");
+        return;
+    }
+
+    incoming.id = (int)id;
+    incoming.group = -1;
+    incoming.command = action;
+    incoming.degree = -1;
+    incoming.position = -1;
+    mqttCommandQueue[mqttQueueTail] = incoming;
+    mqttQueueTail = (mqttQueueTail + 1) % MQTT_COMMAND_QUEUE_SIZE;
+    mqttQueueCount++;
+    syslog(LOG_INFO, "I MQTT queued drive=%u command=%d", id, action);
 }
 
 /*
