@@ -60,6 +60,7 @@ int smiCmdBufLock=0;
 long timeoutSMI=8000;
 long timeoutSWB=3000;
 int tcpControlPort=8088;
+int webEnabled=1; /* Preserve existing HTTP behavior by default. */
 int openHABPort=8088;
 char openHABHost[30];
 char openHABGet[30];
@@ -195,7 +196,11 @@ int main(int argc, char *argv[]) {
 
     /* Initialize MQTT after configuration has been loaded. */
     initMQTT();
-    mySocket=initWebserver(tcpControlPort);
+    mySocket = webEnabled ? initWebserver(tcpControlPort) : -1;
+    if (!webEnabled)
+        syslog(LOG_INFO, "I Webserver disabled by configuration");
+    else if (mySocket < 0)
+        syslog(LOG_ERR, "E Webserver could not be initialized");
 	command[0].id = -1;
 	command[0].group = -1;
 	command[0].command = -1;
@@ -233,7 +238,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	FD_ZERO(&masterSet);
-	maxFd = mySocket;
+	maxFd = mySocket; /* -1 is valid when HTTP is disabled. */
 	for (i = 0; i < MAX_SWB_PORTS; i ++) {
 		if (fdSWB[i]>maxFd) {
 			maxFd = fdSWB[i];
@@ -246,7 +251,8 @@ int main(int argc, char *argv[]) {
 	}
 
 	// add open filedescriptors
-	FD_SET(mySocket, &masterSet);
+	if (mySocket >= 0)
+		FD_SET(mySocket, &masterSet);
 	for (i = 0; i < MAX_SWB_PORTS; i ++) {
 		if (fdSWB[i] >= 0) {
 			FD_SET(fdSWB[i], &masterSet);
@@ -284,7 +290,7 @@ int main(int argc, char *argv[]) {
             continue;
 		}
 
-		if(FD_ISSET(mySocket, &workingSet)) {
+		if(mySocket >= 0 && FD_ISSET(mySocket, &workingSet)) {
 			// syslog(LOG_DEBUG,"enter handleWEB()");
 			// syslog(LOG_DEBUG, "D receiving from Webserver");
 			handleWebserver(mySocket);
@@ -336,7 +342,8 @@ int main(int argc, char *argv[]) {
 		// usleep(500);
 	}
 	closeMQTT();
-	closeWebserver(mySocket);
+	if (mySocket >= 0)
+		closeWebserver(mySocket);
 	closeSerialSwb(serialSWB[0]);
 
 	syslog(LOG_DEBUG, "D SMI-Server closing");
