@@ -276,16 +276,17 @@ void handleWebserver(int socket) {
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
         writtenBytes += (write(newSocket, "<title>SMI-Server</title><style>button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n", strlen("<title>SMI-Server</title><style>button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n")));
+
+        writtenBytes += (write(newSocket, " <body>\r\n",9));
         /* One SVG pattern is shared by every shutter symbol. */
         const char *slatDefs = "<svg width=\"0\" height=\"0\" aria-hidden=\"true\" style=\"position:absolute\"><defs><pattern id=\"slats\" width=\"20\" height=\"3\" patternUnits=\"userSpaceOnUse\"><rect width=\"20\" height=\"3\" fill=\"#87919d\"/><path d=\"M0 2.5H20\" stroke=\"#5b6673\" stroke-width=\".6\"/></pattern></defs></svg>\r\n";
         writtenBytes += write(newSocket, slatDefs, strlen(slatDefs));
-        writtenBytes += (write(newSocket, " <body>\r\n",9));
         writtenBytes += (write(newSocket, "  <h1>SMI Control</h1>\r\n",22));
         for (loop = 0; loop < ctrlCount; loop ++) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
-        const char *statusScript = "<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{if(v===null)return;const p=document.getElementById('pos-'+i);if(p)p.textContent=v;const s=document.getElementById('shade-'+i);if(s){const step=Math.round(Math.max(0,Math.min(100,v))/10);s.setAttribute('height',Math.round(step*24/10));}});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n";
+        const char *statusScript = "<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{if(v===null)return;const p=document.getElementById('pos-'+i);if(p)p.textContent=v;const s=document.getElementById('shade-'+i);if(s){const step=Math.round(Math.max(0,Math.min(100,v))/10);s.setAttribute('height',Math.round(step*24/10));}});}catch(e){}}setInterval(poll,1500);poll();})();</script>\r\n";
         writtenBytes += write(newSocket, statusScript, strlen(statusScript));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
