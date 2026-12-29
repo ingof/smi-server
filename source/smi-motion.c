@@ -26,6 +26,9 @@ static enum MotionRequest pending[MAX_SMI_PORTS];
 static int pendingDrive[MAX_SMI_PORTS];
 static unsigned long long sentAt[MAX_SMI_PORTS];
 static unsigned long long nextAt[MAX_SMI_PORTS];
+/* In multi-drive operation alternate group and individual diagnostics. */
+static unsigned char individualsSinceGroup[MAX_SMI_PORTS];
+static int nextIndividual[MAX_SMI_PORTS];
 
 static unsigned long long motionNow(void)
 {
@@ -156,7 +159,8 @@ void smiMotionOnDiagnostic(int port, unsigned char ack,
            "I SMI motion diagnostic bus=%d globalDrive=%d rx=%02X %02X %02X %02X %02X",
            port, pendingDrive[port], ack, up, down, stopped, finalAck);
     pending[port] = MOTION_NONE;
-    nextAt[port] = now + MOTION_DIAG_INTERVAL_MS;
+    motionHasActivity(port, &first, &count);
+    nextAt[port] = now + (count > 1 ? MOTION_BETWEEN_REQUESTS_MS : MOTION_DIAG_INTERVAL_MS);
 
     /* Unknown status or a NACK in the final acknowledgement is not proof
      * of stillness. Preserve movement state and try later. */
@@ -172,10 +176,8 @@ void smiMotionOnDiagnostic(int port, unsigned char ack,
     if (upActive || downActive || !stoppedActive)
         return;
 
-    motionHasActivity(port, &first, &count);
-    if (pendingDrive[port] >= 0 && pendingDrive[port] < MAX_DRIVES &&
-        pendingDrive[port] < 8 && count == 1) {
-        /* Single-drive poll */
+    if (pendingDrive[port] >= 0 && pendingDrive[port] < MAX_DRIVES) {
+        /* Individual poll, including when other drives still move. */
         i = pendingDrive[port];
         moving[i] = 0;
         needsPosition[i] = 1;
@@ -261,15 +263,37 @@ void smiMotionPoll(void)
         if (!motionHasActivity(port, &first, &count))
             continue;
 
-        requestGlobal = (count > 1 || first >= 8);
-        telegram[0] = requestGlobal ? 0x20 : (unsigned char)(0x30 + drive[first].id);
+        /* At most four individual queries between bus-wide queries.
+         * Round-robin covers all configured motor IDs, not just global 0..7. */
+        requestGlobal = (count > 1 && individualsSinceGroup[port] >= 4);
+        if (count > 1 && individualsSinceGroup[port] == 0)
+            requestGlobal = 1;
+        target = first;
+        if (count > 1 && !requestGlobal) {
+            for (id = 0; id < MAX_DRIVES; ++id) {
+                int candidate = (nextIndividual[port] + id) % MAX_DRIVES;
+                if (moving[candidate] && motionConfigured(candidate, port)) {
+                    target = candidate;
+                    break;
+                }
+            }
+        }
+        telegram[0] = requestGlobal ? 0x20 : (unsigned char)(0x30 + drive[target].id);
         telegram[1] = 0x00;
         addSmiCrc(telegram, 2);
         if (write(fdSMI[port], telegram, sizeof(telegram)) == sizeof(telegram)) {
             pending[port] = MOTION_DIAG;
-            pendingDrive[port] = requestGlobal ? -1 : first;
+            pendingDrive[port] = requestGlobal ? -1 : target;
+            if (requestGlobal) {
+                individualsSinceGroup[port] = 1;
+            } else if (count > 1) {
+                ++individualsSinceGroup[port];
+                nextIndividual[port] = (target + 1) % MAX_DRIVES;
+            } else {
+                individualsSinceGroup[port] = 0;
+            }
             sentAt[port] = now;
-            nextAt[port] = now + MOTION_DIAG_INTERVAL_MS;
+            nextAt[port] = now + (count > 1 ? MOTION_BETWEEN_REQUESTS_MS : MOTION_DIAG_INTERVAL_MS);
             syslog(LOG_DEBUG,
                    "D SMI motion diag TX bus=%d mode=%s drives=%d frame=%02X %02X %02X",
                    port, requestGlobal ? "all" : "single", count,
