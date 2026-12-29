@@ -38,11 +38,25 @@ int tmp;
 int lineCnt;
 
 
+/* Web-only order. Reject negative, overflowing or malformed numbers. */
+static int parseDisplayOrder(const char *text, unsigned int *destination) {
+  char *end;
+  unsigned long value;
+  if (text == NULL || *text == '\0' || *text == '-') return 0;
+  errno = 0;
+  value = strtoul(text, &end, 10);
+  if (errno == ERANGE || end == text || *end != '\0' || value > 65535UL)
+    return 0;
+  *destination = (unsigned int)value;
+  return 1;
+}
+
 void initData(void) {
   int i, j, k;
   for (i = 0; i < MAX_DRIVES; i++) {
     drive[i].bus = -1;
     drive[i].id = -1;
+    drive[i].displayOrder = (unsigned int)i;
     strcpy(drive[i].name, "");
     strcpy(drive[i].openHABItem, ""); // http://1.2.3.4:8080/classicui/CMD?openHABItem=100
     drive[i].addr = 0;
@@ -50,6 +64,7 @@ void initData(void) {
   }
   for (i = 0; i < MAX_GROUPS; i++) {
     strcpy(group[i].name, "");
+    group[i].displayOrder = (unsigned int)i;
     strcpy(group[i].openHABItem, ""); // http://1.2.3.4:8080/classicui/CMD?openHABItem=100
     for (j = 0; j < MAX_SMI_PORTS; j++) {
       group[i].smiID[j] = 0;
@@ -523,6 +538,10 @@ int setDrive(char* name, char* value) {
     snprintf(drive[confSectionNumber].name, sizeof(drive[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].name);
   }
+  else if (strcmp(tmpName, "displayOrder") == 0) {
+    if (!parseDisplayOrder(value, &drive[confSectionNumber].displayOrder))
+      syslog(LOG_WARNING, "W Invalid drive displayOrder %s (allowed 0..65535)", value);
+  }
   else if (strncmp(tmpName, "openHABItem", SECT_MAX_CHAR) == 0) {
     snprintf(drive[confSectionNumber].openHABItem, sizeof(drive[confSectionNumber].openHABItem), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].openHABItem);
@@ -622,6 +641,10 @@ int setGroup(char* name, char* value) {
   if (strncmp(tmpName, "name", SECT_MAX_CHAR) == 0) {
     snprintf(group[confSectionNumber].name, sizeof(group[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: group%02d.%s = \'%s\'", lineCnt, confSectionNumber, tmpName, group[confSectionNumber].name);
+  }
+  else if (strcmp(tmpName, "displayOrder") == 0) {
+    if (!parseDisplayOrder(value, &group[confSectionNumber].displayOrder))
+      syslog(LOG_WARNING, "W Invalid group displayOrder %s (allowed 0..65535)", value);
   }
   else if (strncmp(tmpName, "openHABItem", SECT_MAX_CHAR) == 0) {
     snprintf(group[confSectionNumber].openHABItem, sizeof(group[confSectionNumber].openHABItem), "%.*s", STRING_MAX_CHAR, value);
