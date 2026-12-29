@@ -248,33 +248,36 @@ void handleWebserver(int socket) {
         }
         char ctrlTmpStr[256];
         int ctrlCount = 0;
-        /* Sort drives and groups independently, keeping their command IDs.
-         * Stable insertion sort: ties retain ascending configuration index.
+        /* Mixed web display order: indices 0..MAX_DRIVES-1 refer to drives,
+         * remaining indices to groups. Control IDs are never modified.
+         * Unconfigured displayOrder values follow explicitly ordered entries;
+         * they retain the historical drive-then-group order.
          */
-        int driveOrder[MAX_DRIVES], groupOrder[MAX_GROUPS];
+        int webOrder[MAX_DRIVES + MAX_GROUPS];
         int i, j, current;
-        for (i = 0; i < MAX_DRIVES; ++i) driveOrder[i] = i;
-        for (i = 1; i < MAX_DRIVES; ++i) {
-          current = driveOrder[i];
+        unsigned int currentOrder, previousOrder;
+        for (i = 0; i < MAX_DRIVES + MAX_GROUPS; ++i)
+          webOrder[i] = i;
+        for (i = 1; i < MAX_DRIVES + MAX_GROUPS; ++i) {
+          current = webOrder[i];
+          currentOrder = (current < MAX_DRIVES)
+            ? drive[current].displayOrder
+            : group[current - MAX_DRIVES].displayOrder;
           j = i;
-          while (j > 0 && drive[driveOrder[j-1]].displayOrder > drive[current].displayOrder) {
-            driveOrder[j] = driveOrder[j-1];
+          while (j > 0) {
+            int previous = webOrder[j-1];
+            previousOrder = (previous < MAX_DRIVES)
+              ? drive[previous].displayOrder
+              : group[previous - MAX_DRIVES].displayOrder;
+            if (previousOrder <= currentOrder) break;
+            webOrder[j] = previous;
             --j;
           }
-          driveOrder[j] = current;
+          webOrder[j] = current;
         }
-        for (i = 0; i < MAX_GROUPS; ++i) groupOrder[i] = i;
-        for (i = 1; i < MAX_GROUPS; ++i) {
-          current = groupOrder[i];
-          j = i;
-          while (j > 0 && group[groupOrder[j-1]].displayOrder > group[current].displayOrder) {
-            groupOrder[j] = groupOrder[j-1];
-            --j;
-          }
-          groupOrder[j] = current;
-        }
-        for (i = 0; i < MAX_DRIVES; i ++) {
-          loop = driveOrder[i];
+        for (i = 0; i < MAX_DRIVES + MAX_GROUPS; ++i) {
+          if (webOrder[i] < MAX_DRIVES) {
+            loop = webOrder[i];
           if ((drive[loop].id != -1) && (drive[loop].name[0] != 0)) {
             strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
             /* 0% = open, 100% = closed. Display the curtain in 10% steps. */
@@ -298,9 +301,8 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
             ctrlCount ++;
           }
-        }
-        for (i = 0; i < MAX_GROUPS; i ++) {
-          loop = groupOrder[i];
+          } else {
+            loop = webOrder[i] - MAX_DRIVES;
           if (group[loop].name[0] == '\0') continue;
           // if ((group[loop].smiID[0] > 0) & (group[loop].smiID[1] > 0)) {
           // if (true) {
@@ -319,6 +321,7 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
             ctrlCount ++;
           // }
+          }
         }
         int writtenBytes=0;
         /* send response */
