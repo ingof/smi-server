@@ -301,7 +301,7 @@ void handleWebserver(int socket) {
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
-        writtenBytes += (write(newSocket, "<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}@media(max-width:600px){body{font-size:150%}button{height:42px;font-size:1em}.shutter{width:36px;height:42px;margin-right:6px}}</style></head>\r\n", strlen("<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}@media(max-width:600px){body{font-size:150%}button{height:42px;font-size:1em}.shutter{width:36px;height:42px;margin-right:6px}}</style></head>\r\n")));
+        writtenBytes += (write(newSocket, "<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n", strlen("<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n")));
 
         writtenBytes += (write(newSocket, " <body>\r\n",9));
         /* One SVG pattern is shared by every shutter symbol. */
