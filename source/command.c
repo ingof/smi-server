@@ -9,7 +9,8 @@
 #include "command.h"
 
 #include "swb-serial.h"		   /* swb-bus functions */
-#include "smi-serial.h"		   /* swb-bus functions */
+#include "smi-serial.h"
+#include "smi-motion.h"		   /* swb-bus functions */
 
 
 int handleCommand(void) {
@@ -342,6 +343,8 @@ int handleCommand(void) {
             strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
           }
           syslog(LOG_DEBUG, "%s", tmpMsg);
+          /* Track direct SMI movements; STOP already queries position. */
+          smiMotionTrackDrive(command[0].id, command[0].command);
           if ((command[0].command & 0x07) == 0) {
             smiTxBuffer[0] = 0x70 + (drive[command[0].id].id & 0x0f);
             smiTxBuffer[1] = 0x05;
