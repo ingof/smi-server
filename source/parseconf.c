@@ -56,7 +56,7 @@ void initData(void) {
   for (i = 0; i < MAX_DRIVES; i++) {
     drive[i].bus = -1;
     drive[i].id = -1;
-    drive[i].displayOrder = (unsigned int)i;
+    drive[i].displayOrder = 65536u + (unsigned int)i;
     strcpy(drive[i].name, "");
     strcpy(drive[i].openHABItem, ""); // http://1.2.3.4:8080/classicui/CMD?openHABItem=100
     drive[i].addr = 0;
@@ -64,7 +64,7 @@ void initData(void) {
   }
   for (i = 0; i < MAX_GROUPS; i++) {
     strcpy(group[i].name, "");
-    group[i].displayOrder = (unsigned int)i;
+    group[i].displayOrder = 65536u + MAX_DRIVES + (unsigned int)i;
     strcpy(group[i].openHABItem, ""); // http://1.2.3.4:8080/classicui/CMD?openHABItem=100
     for (j = 0; j < MAX_SMI_PORTS; j++) {
       group[i].smiID[j] = 0;
