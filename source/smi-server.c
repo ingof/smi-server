@@ -40,6 +40,7 @@
 
 #include "swb-serial.c"
 #include "smi-serial.c"
+#include "smi-motion.c"
 #include "webserver.c"
 #include "parseconf.c"
 #include "ownfunctions.c"
@@ -328,6 +329,8 @@ int main(int argc, char *argv[]) {
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
 			checkSMI(i);
 		}
+		/* Non-blocking diagnostics and position queries. */
+		smiMotionPoll();
 		/* MQTT receives into its own FIFO. Dispatch after mqtt_sync(). */
 		handleMQTT();
 		{
