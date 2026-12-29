@@ -553,7 +553,9 @@ int sendSmi(int port, int id, int cmd) {
 	smiTxBuffer[1] = cmd & 0x07;
 	smiTxSize = 3;
 	addSmiCrc(smiTxBuffer, smiTxSize - 1);
+	smiMotionBeforeCommand(port);
 	write(fdSMI[port], &smiTxBuffer, smiTxSize);
+	smiMotionAfterCommand(port);
 	// // wait for sending telegram (50ms)
 	// usleep(50000);
 	// // TODO: check ocho of sent bytes
@@ -615,7 +617,10 @@ int sendSmiGrp(int groupID, int cmd) {
 									break; // normally not used
 			}
 			addSmiCrc(smiTxBuffer, smiTxSize - 1);
+			smiMotionBeforeCommand(port);
 			write(fdSMI[port], &smiTxBuffer, smiTxSize);
+			smiMotionTrackGroup(port, group[groupID].smiID[port], cmd);
+			smiMotionAfterCommand(port);
 			usleep(500);
 		}
 	}
