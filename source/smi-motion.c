@@ -13,7 +13,8 @@
 #include "smi-motion.h"
 
 #define MOTION_DIAG_INTERVAL_MS 1500ULL
-#define MOTION_RESPONSE_TIMEOUT_MS 2500ULL
+#define MOTION_RESPONSE_TIMEOUT_MS 750ULL
+#define MOTION_COMMAND_GUARD_MS 900ULL
 #define MOTION_BETWEEN_REQUESTS_MS 250ULL
 #define MOTION_MAX_RETRIES 2
 
@@ -42,6 +43,37 @@ static int motionConfigured(int id, int port)
            !drive[id].controlSwb;
 }
 
+void smiMotionBeforeCommand(int port)
+{
+    unsigned long long deadline;
+    if (port < 0 || port >= MAX_SMI_PORTS || fdSMI[port] < 0)
+        return;
+
+    /* Allow the current diagnostic or position response to finish before
+     * the synchronous legacy command reader uses the same serial port. */
+    deadline = motionNow() + MOTION_COMMAND_GUARD_MS;
+    while (pending[port] != MOTION_NONE && motionNow() < deadline) {
+        handleSMI(fdSMI[port], port);
+        checkSMI(port);
+        if (pending[port] == MOTION_NONE)
+            break;
+        usleep(3000);
+    }
+    if (pending[port] != MOTION_NONE) {
+        syslog(LOG_WARNING,
+               "W SMI monitor timeout before command bus=%d type=%d",
+               port, pending[port]);
+        pending[port] = MOTION_NONE;
+    }
+    nextAt[port] = motionNow() + MOTION_DIAG_INTERVAL_MS;
+}
+
+void smiMotionAfterCommand(int port)
+{
+    if (port >= 0 && port < MAX_SMI_PORTS)
+        nextAt[port] = motionNow() + MOTION_DIAG_INTERVAL_MS;
+}
+
 void smiMotionTrackDrive(int globalId, int commandCode)
 {
     int port;
@@ -57,12 +89,27 @@ void smiMotionTrackDrive(int globalId, int commandCode)
         moving[globalId] = 1;
         needsPosition[globalId] = 0;
         positionRetries[globalId] = 0;
-        /* Never interrupt an in-flight SMI reply. */
-        if (nextAt[port] == 0)
-            nextAt[port] = motionNow() + MOTION_DIAG_INTERVAL_MS;
+        smiMotionAfterCommand(port);
     } else if (commandCode == 0) {
         moving[globalId] = 0;
-        /* The existing STOP handler already requests the position. */
+        /* The existing direct STOP handler already requests the position. */
+        needsPosition[globalId] = 0;
+        smiMotionAfterCommand(port);
+    }
+}
+
+void smiMotionTrackGroup(int port, unsigned int motorMask, int commandCode)
+{
+    int id;
+    for (id = 0; id < MAX_DRIVES; ++id) {
+        if (motionConfigured(id, port) &&
+            (motorMask & (1U << drive[id].id))) {
+            smiMotionTrackDrive(id, commandCode);
+            if (commandCode == 0) {
+                needsPosition[id] = 1;
+                positionRetries[id] = 0;
+            }
+        }
     }
 }
 
@@ -189,7 +236,7 @@ void smiMotionPoll(void)
             nextAt[port] = now + MOTION_DIAG_INTERVAL_MS;
             continue;
         }
-        if (now < nextAt[port])
+        if (now < nextAt[port] || smiRxCount[port] != 0)
             continue;
 
         /* Never overlap position and diagnostic queries on one bus. */
