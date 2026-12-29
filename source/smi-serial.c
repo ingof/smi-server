@@ -4,7 +4,8 @@
 #include <linux/serial.h>	/* custom divisor */
 #include <sys/time.h>
 
-#include "smi-serial.h"		/* own functions */
+#include "smi-serial.h"
+#include "smi-motion.h"		/* own functions */
 #include "ownfunctions.h"		/* own functions */
 
 #include "configuration.h" /* configuration */
@@ -263,6 +264,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
                 if (i + 3 >= length) goto smi_truncated;
 								diagFlag[port] = 0;
 								posFlag[port] = 0;
+								smiMotionOnDiagnostic(port, buffer[i-1], buffer[i], buffer[i+1], buffer[i+2], buffer[i+3]);
 								strncat(message, "\e[1mStatus:   ", sizeof(message) - strlen(message) - 1);
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
 									strncat(message, "( HOCH ) ", sizeof(message) - strlen(message) - 1);
@@ -313,6 +315,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
 
 														// TODO: use the smi-bus number for setting Positions
 														setDrivePos(port, tmpID, tmpPosition);
+                                                        smiMotionOnPosition(port, tmpID);
                         } else {
                             sprintf(tmpStr, "Position ignoriert ");
                         }
