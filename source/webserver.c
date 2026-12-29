@@ -248,7 +248,33 @@ void handleWebserver(int socket) {
         }
         char ctrlTmpStr[256];
         int ctrlCount = 0;
-        for (loop = 0; loop < MAX_DRIVES; loop ++) {
+        /* Sort drives and groups independently, keeping their command IDs.
+         * Stable insertion sort: ties retain ascending configuration index.
+         */
+        int driveOrder[MAX_DRIVES], groupOrder[MAX_GROUPS];
+        int i, j, current;
+        for (i = 0; i < MAX_DRIVES; ++i) driveOrder[i] = i;
+        for (i = 1; i < MAX_DRIVES; ++i) {
+          current = driveOrder[i];
+          j = i;
+          while (j > 0 && drive[driveOrder[j-1]].displayOrder > drive[current].displayOrder) {
+            driveOrder[j] = driveOrder[j-1];
+            --j;
+          }
+          driveOrder[j] = current;
+        }
+        for (i = 0; i < MAX_GROUPS; ++i) groupOrder[i] = i;
+        for (i = 1; i < MAX_GROUPS; ++i) {
+          current = groupOrder[i];
+          j = i;
+          while (j > 0 && group[groupOrder[j-1]].displayOrder > group[current].displayOrder) {
+            groupOrder[j] = groupOrder[j-1];
+            --j;
+          }
+          groupOrder[j] = current;
+        }
+        for (i = 0; i < MAX_DRIVES; i ++) {
+          loop = driveOrder[i];
           if ((drive[loop].id != -1) && (drive[loop].name[0] != 0)) {
             strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
             /* 0% = open, 100% = closed. Display the curtain in 10% steps. */
@@ -273,7 +299,8 @@ void handleWebserver(int socket) {
             ctrlCount ++;
           }
         }
-        for (loop = 0; loop < MAX_GROUPS; loop ++) {
+        for (i = 0; i < MAX_GROUPS; i ++) {
+          loop = groupOrder[i];
           if (group[loop].name[0] == '\0') continue;
           // if ((group[loop].smiID[0] > 0) & (group[loop].smiID[1] > 0)) {
           // if (true) {
