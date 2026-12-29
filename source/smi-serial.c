@@ -5,7 +5,8 @@
 #include <sys/time.h>
 
 #include "smi-serial.h"
-#include "smi-motion.h"		/* own functions */
+#include "smi-motion.h"
+#include "smi-mqtt.h"		/* own functions */
 #include "ownfunctions.h"		/* own functions */
 
 #include "configuration.h" /* configuration */
@@ -378,6 +379,7 @@ void setDrivePos (int bus, int id, unsigned int pos) {
 			 // syslog(LOG_DEBUG, " \e[32m[True.]\e[0m \e[1mDrive:%2d Bus:%2d ID:%3d, Pos:%04x\e[0m", i, drive[i].bus, drive[i].id ,drive[i].actualPos);
 			 if (drive[i].id == id) {
 				 drive[i].actualPos = pos;
+                                     mqttPublishDrivePosition(i, pos);
 				 gettimeofday( &tmpTime, (struct timezone *) 0 );
 				 syslog(LOG_DEBUG, "D %03d \e[1mDRIVE:%2d Bus:%2d ID:%3d, Pos=%04X\e[0m", (tmpTime.tv_usec/1000), i, drive[i].bus, drive[i].id ,drive[i].actualPos);
 				 // TODO: enable update if server present
