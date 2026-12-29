@@ -296,7 +296,7 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;<span id=\"pos-%d\">%3d</span>%% &nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
+            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;<span class=\"position\"><span id=\"pos-%d\">%d</span>%%</span>&nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
             ctrlCount ++;
@@ -316,7 +316,7 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;...%% &nbsp; %s\r\n", group[loop].name);
+            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;<span class=\"position\">...%%</span>&nbsp; %s\r\n", group[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
             ctrlCount ++;
@@ -331,7 +331,7 @@ void handleWebserver(int socket) {
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
-        writtenBytes += (write(newSocket, "<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n", strlen("<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n")));
+        writtenBytes += (write(newSocket, "<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}.position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n", strlen("<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}.position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n")));
 
         writtenBytes += (write(newSocket, " <body>\r\n",9));
         /* One SVG pattern is shared by every shutter symbol. */
