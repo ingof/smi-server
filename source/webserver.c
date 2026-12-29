@@ -253,6 +253,7 @@ void handleWebserver(int socket) {
           // if ((group[loop].smiID[0] > 0) & (group[loop].smiID[1] > 0)) {
           // if (true) {
             strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
+            strcat(ctrlBuff[ctrlCount], "<svg class=\"shutter shutter-group\" viewBox=\"0 0 24 28\" width=\"24\" height=\"28\" aria-label=\"Gruppe, keine Einzelposition\"><rect x=\"1\" y=\"1\" width=\"22\" height=\"26\" fill=\"#e8e8e8\" stroke=\"#999\" stroke-dasharray=\"2 2\"/><path d=\"M5 8H19 M5 14H19 M5 20H19\" stroke=\"#b0b0b0\" stroke-width=\"2\"/></svg> ");
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"grp\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -275,7 +276,7 @@ void handleWebserver(int socket) {
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
-        writtenBytes += (write(newSocket, "<title>SMI-Server</title><style>button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n", strlen("<title>SMI-Server</title><style>button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n")));
+        writtenBytes += (write(newSocket, "<title>SMI-Server</title><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n", strlen("<title>SMI-Server</title><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}</style></head>\r\n")));
 
         writtenBytes += (write(newSocket, " <body>\r\n",9));
         /* One SVG pattern is shared by every shutter symbol. */
