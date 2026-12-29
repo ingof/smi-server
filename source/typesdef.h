@@ -61,6 +61,7 @@ typedef struct {
     } switchAddr2;
     unsigned int direction;  // cardinal direction of window
     int controlSwb;     // TRUE if communikation via SWB-Bus
+    unsigned int displayOrder; /* Web UI only; defaults to drive index. */
     unsigned int actualPos;
     unsigned int storedPos[2];
 } DRIVE;
@@ -82,6 +83,7 @@ typedef struct {
             unsigned char High;   // group[x].switchAddr2.Byte.High
         } Byte;
     } switchAddr2;
+    unsigned int displayOrder; /* Web UI only; defaults to group index. */
     unsigned int smiID[MAX_SMI_PORTS];
     unsigned int driveID[MAX_DRIVES / 16];
 } GROUP;
