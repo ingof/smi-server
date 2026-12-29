@@ -168,6 +168,44 @@ void handleWebserver(int socket) {
         }
 
         bufferHTTP[receivedBytes] = '\0';
+
+        /* Read-only JSON for the compact browser UI; no motor commands. */
+        if (strncmp((char *)bufferHTTP, "GET /SmiStatus ", 15) == 0) {
+            char json[1024];
+            char header[256];
+            size_t used = 0;
+            int k, n;
+            n = snprintf(json, sizeof(json), "{\"positions\":[");
+            if (n > 0) used = (size_t)n;
+            for (k = 0; k < MAX_DRIVES && used < sizeof(json); ++k) {
+                if (drive[k].id >= 0 && drive[k].name[0]) {
+                    n = snprintf(json + used, sizeof(json) - used,
+                                 "%s%d", k ? "," : "",
+                                 (int)((drive[k].actualPos / 655.35) + 0.5));
+                } else {
+                    n = snprintf(json + used, sizeof(json) - used,
+                                 "%snull", k ? "," : "");
+                }
+                if (n < 0 || (size_t)n >= sizeof(json) - used) break;
+                used += (size_t)n;
+            }
+            if (used + 3 < sizeof(json)) {
+                strcpy(json + used, "]}");
+                n = snprintf(header, sizeof(header),
+                    "HTTP/1.1 200 OK\\r\\n"
+                    "Content-Type: application/json; charset=utf-8\\r\\n"
+                    "Cache-Control: no-store\\r\\n"
+                    "Connection: close\\r\\n"
+                    "Content-Length: %u\\r\\n\\r\\n", (unsigned)strlen(json));
+                if (n > 0 && (size_t)n < sizeof(header)) {
+                    write(newSocket, header, (size_t)n);
+                    write(newSocket, json, strlen(json));
+                }
+            }
+            free(bufferHTTP);
+            close(newSocket);
+            return;
+        }
         // logBufferAscii(bufferHTTP,bufSize);
         if (getPostData(bufferHTTP, (int)receivedBytes, 0)!=0) {
             syslog(LOG_DEBUG, "D does not contain control data (%s:%d)", remoteIP, remotePort);
@@ -178,11 +216,10 @@ void handleWebserver(int socket) {
 
         char ctrlBuff[MAX_DRIVES + 5][700];
         char ctrlTmpStr[80];
-        int ctrlLength = 148;
         int ctrlCount = 0;
         for (loop = 0; loop < MAX_DRIVES; loop ++) {
           if ((drive[loop].id != -1) && (drive[loop].name[0] != 0)) {
-            strcpy(ctrlBuff[ctrlCount], "<form action=\"http://192.168.1.211:8088/SmiControl\" method=\"post\">\r\n");
+            strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"id\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -191,10 +228,9 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            sprintf(ctrlTmpStr, "&nbsp;%3d%% &nbsp; %s\r\n", (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
+            sprintf(ctrlTmpStr, "&nbsp;<span id=\\\"pos-%d\\\">%3d</span>%% &nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
-            ctrlLength += strlen(ctrlBuff[ctrlCount]);
             ctrlCount ++;
           }
         }
@@ -213,17 +249,13 @@ void handleWebserver(int socket) {
             sprintf(ctrlTmpStr, "&nbsp;...%% &nbsp; %s\r\n", group[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
-            ctrlLength += strlen(ctrlBuff[ctrlCount]);
             ctrlCount ++;
           // }
         }
         int writtenBytes=0;
         /* send response */
         writtenBytes += (write(newSocket, "HTTP/1.1 200 OK\r\n", 17));
-        char tmpStr[30];
-        sprintf(tmpStr, "Content-length: %d\r\n", ctrlLength); // 22
-        writtenBytes += (write(newSocket, tmpStr, (strlen(tmpStr))));
-        writtenBytes += (write(newSocket, "Content-Type: text/html\r\n\r\n", 27));
+        writtenBytes += (write(newSocket, "Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", strlen("Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n")));
         /* end of Header, start of html data */
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
@@ -235,6 +267,7 @@ void handleWebserver(int socket) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
+        writtenBytes += (write(newSocket, "<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n", strlen("<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n")));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
 
