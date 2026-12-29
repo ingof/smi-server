@@ -28,7 +28,7 @@ while :; do
         daemon_ready=1
         if curl -fsS --connect-timeout 2 --max-time 3 \
               'http://192.168.1.211:8088/SmiStatus' 2>/dev/null \
-              | grep -q '"positions":\\['; then
+              | grep -Fq '"positions":['; then
             http_ready=1
             break
         fi
@@ -57,8 +57,6 @@ else
 fi
 
 echo 'Fertig.'"""
-# Fix the grep pattern so it matches a literal JSON '[' in the output.
-replacement = replacement.replace('grep -q \'"positions":\\[\'', 'grep -Fq \'"positions":[\'')
 updated = source[:start] + replacement + source[end:]
 backup = path.with_name(path.name + ".bak-before-status-wait")
 if backup.exists():
