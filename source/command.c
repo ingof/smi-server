@@ -120,6 +120,7 @@ int handleCommand(void) {
             }
             addSmiCrc(smiTxBuffer, smiTxCount);
             smiTxSize = smiTxCount + 1;
+            smiMotionBeforeCommand(smiPort);
             write(fdSMI[smiPort], &smiTxBuffer, smiTxSize);
             usleep(50000);
             // TODO: check ocho of sent bytes
@@ -170,6 +171,8 @@ int handleCommand(void) {
               strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
             }
             syslog(LOG_DEBUG, "%s", tmpMsg);
+            smiMotionTrackGroup(smiPort, group[command[0].group].smiID[smiPort], command[0].command);
+            smiMotionAfterCommand(smiPort);
           }
         }
       }
@@ -350,7 +353,8 @@ int handleCommand(void) {
             smiTxBuffer[1] = 0x05;
             addSmiCrc(smiTxBuffer, 2);
             smiTxSize = 3;
-            write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
+            smiMotionBeforeCommand(drive[command[0].id].bus);
+           write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
           }
 
         }
