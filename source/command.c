@@ -386,6 +386,7 @@ int sendSmiCmd(int swbAddr, int smiCmd) {
   for (loop = 0; loop < MAX_DRIVES; loop++) {
     if ((drive[loop].switchAddr.Addr == swbAddr) || (drive[loop].switchAddr2.Addr == swbAddr)) {
       sendSmi(drive[loop].bus, drive[loop].id , smiCmd);
+      smiMotionTrackDrive(loop, smiCmd);
       // if (smiCmd == 0) {
       //   usleep(40000);
       //   gettimeofday( &tmpTime, (struct timezone *) 0 );
