@@ -329,8 +329,6 @@ int main(int argc, char *argv[]) {
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
 			checkSMI(i);
 		}
-		/* Non-blocking diagnostics and position queries. */
-		smiMotionPoll();
 		/* MQTT receives into its own FIFO. Dispatch after mqtt_sync(). */
 		handleMQTT();
 		{
@@ -357,6 +355,8 @@ int main(int argc, char *argv[]) {
 				}
 			}
 		}
+		/* User commands take priority over background monitoring. */
+		smiMotionPoll();
 		/* wait 0,1ms */
 		usleep(10);
 		// usleep(500);
