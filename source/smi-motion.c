@@ -142,15 +142,15 @@ void smiMotionOnDiagnostic(int port, unsigned char ack,
                  (finalAck == 0xFF || finalAck == 0xFE ||
                   finalAck == 0xE0 || finalAck == 0xF0 ||
                   finalAck == 0xC0 || finalAck == 0x80));
-    unsigned char statuses[4] = { up, down, stopped, finalAck };
+    unsigned char statuses[5] = { ack, up, down, stopped, finalAck };
 
     if (port < 0 || port >= MAX_SMI_PORTS || pending[port] != MOTION_DIAG)
         return;
 
-    for (i = 0; i < 4; ++i)
+    for (i = 0; i < 5; ++i)
         if (statuses[i] == 0x80)
             syslog(LOG_WARNING, "W SMI diagnostic unusual 0x80 bus=%d slot=%d",
-                   port, i + 2);
+                   port, i + 1);
 
     syslog(LOG_INFO,
            "I SMI motion diagnostic bus=%d globalDrive=%d rx=%02X %02X %02X %02X %02X",
