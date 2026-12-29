@@ -60,48 +60,73 @@ int closeWebserver(int socket) {
 }
 
 int initWebserver(int port) {
-    /* webserver */
-    //TODO: fix webserver init. add debug-messages via syslog
-
+    /*
+     * A DSM package update may start the new daemon before the previous
+     * instance has released the listening port. Retry EADDRINUSE for up to
+     * 45 seconds; do not silently continue with a socket that failed bind().
+     */
+    enum { BIND_RETRY_SECONDS = 3, BIND_MAX_WAIT_SECONDS = 45 };
     int webSocket;
-    int tmpBind;
+    int optval = 1;
+    int waited = 0;
     struct sockaddr_in address;
 
-    if ((webSocket = socket(AF_INET, SOCK_STREAM, 0)) >= 0) {
-        syslog(LOG_DEBUG, "D The socket was created:");
-    } else {
-        syslog(LOG_WARNING, "W socket creation error (%d)", errno);
+    webSocket = socket(AF_INET, SOCK_STREAM, 0);
+    if (webSocket < 0) {
+        syslog(LOG_ERR, "E Webserver socket creation failed: %s", strerror(errno));
+        return -1;
     }
 
-    // TODO: allow only one or two ip-addresses
+    /* Must be set before bind(), not after listen(). */
+    if (setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR,
+                   &optval, sizeof(optval)) < 0) {
+        syslog(LOG_ERR, "E Webserver SO_REUSEADDR failed: %s", strerror(errno));
+        close(webSocket);
+        return -1;
+    }
+
+    memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(port);
 
-    tmpBind=bind(webSocket, (struct sockaddr *) &address, sizeof(address)) ;
-    if (tmpBind== 0) {
-        syslog(LOG_DEBUG, "D Binding Socket %d\n",tmpBind);
-    } else {
-        syslog(LOG_WARNING, "W Can not bind webserver (bind:%d)", tmpBind);
-        syslog(LOG_DEBUG, "D Can not bind webserver (bind:%d)", tmpBind);
-        //TODO: Return EXIT_FAILURE instead of websocket at binding error????
-        // close socket on error?? SO_EXCLUSIVEADDRUSE in bind???
+    for (;;) {
+        if (bind(webSocket, (struct sockaddr *)&address,
+                 sizeof(address)) == 0) {
+            break;
+        }
+
+        int saved_errno = errno;
+        if (saved_errno != EADDRINUSE || waited >= BIND_MAX_WAIT_SECONDS) {
+            syslog(LOG_ERR, "E Webserver cannot bind port %d after %d seconds: %s",
+                   port, waited, strerror(saved_errno));
+            close(webSocket);
+            return -1;
+        }
+
+        syslog(LOG_WARNING,
+               "W Webserver port %d occupied; retrying in %d seconds (%d/%d s)",
+               port, BIND_RETRY_SECONDS, waited, BIND_MAX_WAIT_SECONDS);
+        sleep(BIND_RETRY_SECONDS);
+        waited += BIND_RETRY_SECONDS;
     }
-    int tmpListen;
 
-    tmpListen = listen(webSocket, 10);
-    if (tmpListen < 0) {
-        syslog(LOG_NOTICE, "N webserver listen: %d", tmpListen);
-        exit(1);
+    if (listen(webSocket, 10) < 0) {
+        syslog(LOG_ERR, "E Webserver listen on port %d failed: %s",
+               port, strerror(errno));
+        close(webSocket);
+        return -1;
     }
 
-    // /* nake socket reusable */
-    // tmpListen=setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR,);
-    int optval = 1;
-    tmpListen = setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+    if (setNonblocking(webSocket) < 0) {
+        syslog(LOG_ERR, "E Webserver nonblocking setup failed: %s",
+               strerror(errno));
+        close(webSocket);
+        return -1;
+    }
 
-    setNonblocking(webSocket);
-
+    syslog(LOG_INFO, "I Webserver listening on port %d (waited %d seconds)",
+           port, waited);
     return webSocket;
 }
 
