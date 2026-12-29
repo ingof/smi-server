@@ -192,11 +192,11 @@ void handleWebserver(int socket) {
             if (used + 3 < sizeof(json)) {
                 strcpy(json + used, "]}");
                 n = snprintf(header, sizeof(header),
-                    "HTTP/1.1 200 OK\\r\\n"
-                    "Content-Type: application/json; charset=utf-8\\r\\n"
-                    "Cache-Control: no-store\\r\\n"
-                    "Connection: close\\r\\n"
-                    "Content-Length: %u\\r\\n\\r\\n", (unsigned)strlen(json));
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: application/json; charset=utf-8\r\n"
+                    "Cache-Control: no-store\r\n"
+                    "Connection: close\r\n"
+                    "Content-Length: %u\r\n\r\n", (unsigned)strlen(json));
                 if (n > 0 && (size_t)n < sizeof(header)) {
                     write(newSocket, header, (size_t)n);
                     write(newSocket, json, strlen(json));
@@ -228,7 +228,7 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            sprintf(ctrlTmpStr, "&nbsp;<span id=\\\"pos-%d\\\">%3d</span>%% &nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
+            sprintf(ctrlTmpStr, "&nbsp;<span id=\"pos-%d\">%3d</span>%% &nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
             ctrlCount ++;
@@ -267,7 +267,7 @@ void handleWebserver(int socket) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
-        writtenBytes += (write(newSocket, "<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n", strlen("<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n")));
+        writtenBytes += (write(newSocket, "<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\r\n", strlen("<script>(function(){async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{const e=document.getElementById('pos-'+i);if(e&&v!==null)e.textContent=v;});}catch(e){}}setInterval(poll,1500);poll();})();</script>\r\n")));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
 
