@@ -54,6 +54,32 @@ static unsigned int mqttQueueHead = 0;
 static unsigned int mqttQueueTail = 0;
 static unsigned int mqttQueueCount = 0;
 
+void mqttPublishDrivePosition(int globalId, unsigned int rawPosition)
+{
+    char topic[48];
+    char payload[8];
+    int percent;
+    enum MQTTErrors result;
+
+    if (!mqttEnabled || !mqttInitialized || !mqttSessionStarted ||
+        mqttSocket < 0 || mqttClient.error != MQTT_OK ||
+        globalId < 0 || globalId >= MAX_DRIVES ||
+        rawPosition > 65535)
+        return;
+
+    percent = (int)((rawPosition * 100UL + 32767UL) / 65535UL);
+    snprintf(topic, sizeof(topic), "smi/drive/%d/state", globalId);
+    snprintf(payload, sizeof(payload), "%d", percent);
+    result = mqtt_publish(&mqttClient, topic, payload, strlen(payload),
+                          MQTT_PUBLISH_QOS_0 | MQTT_PUBLISH_RETAIN);
+    if (result != MQTT_OK)
+        syslog(LOG_WARNING, "W MQTT position publish failed drive=%d code=%d",
+               globalId, result);
+    else
+        syslog(LOG_DEBUG, "D MQTT position queued drive=%d percent=%d",
+               globalId, percent);
+}
+
 int mqttPopCommand(COMMAND *out)
 {
     if (out == NULL || mqttQueueCount == 0)
