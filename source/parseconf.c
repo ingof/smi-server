@@ -433,6 +433,21 @@ int setInterface(char* name, char* value) {
   } else if (strncmp(name, "timeoutSWB", SECT_MAX_CHAR) == 0) {
     timeoutSWB = atol(value);
     syslog(LOG_DEBUG, "D %3d: interface.%s = %u (not used)", lineCnt, name, timeoutSWB );
+  } else if (strcmp(name, "latitude") == 0 || strcmp(name, "longitude") == 0) {
+    char *end = NULL;
+    double coordinate;
+    const int isLat = strcmp(name, "latitude") == 0;
+    errno = 0;
+    coordinate = strtod(value, &end);
+    if (errno != 0 || end == value || *end != '\0' ||
+        coordinate != coordinate ||
+        coordinate < (isLat ? -90.0 : -180.0) ||
+        coordinate > (isLat ? 90.0 : 180.0)) {
+      syslog(LOG_WARNING, "W Invalid %s coordinate: %s", name, value);
+      return EXIT_FAILURE;
+    }
+    if (isLat) siteLatitude = coordinate;
+    else siteLongitude = coordinate;
   } else if (strcmp(name, "webEnabled") == 0) {
     if (strcasecmp(value, "yes") == 0) {
       webEnabled = 1;
