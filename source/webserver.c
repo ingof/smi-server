@@ -328,13 +328,42 @@ void handleWebserver(int socket) {
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
-        writtenBytes += (write(newSocket, "<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}.position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n", strlen("<title>SMI-Server</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>form{margin:0 0 3px 0;white-space:nowrap}button{height:28px;vertical-align:middle}.shutter{vertical-align:middle;margin-right:4px}.position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:0.640}}</style></head>\r\n")));
+        const char *pageHead =
+          "<title>SMI-Server</title>"
+          "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+          "<style>"
+          ":root{color-scheme:light;--bg:#fff;--fg:#1f2429;--button:#f5f5f5;--border:#b8bec4}"
+          "html[data-theme=dark]{color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}"
+          "@media(prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}}"
+          "body{background:var(--bg);color:var(--fg);font-family:Arial,Helvetica,sans-serif}"
+          "form{margin:0 0 3px 0;white-space:nowrap}"
+          "button{height:28px;vertical-align:middle;background:var(--button);color:var(--fg);border:1px solid var(--border);border-radius:3px}"
+          ".shutter{vertical-align:middle;margin-right:4px}"
+          ".position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}"
+          ".page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-bottom:12px}"
+          ".page-head h1{margin:0;font-size:1.75em}"
+          ".theme-switch{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:5px;overflow:hidden;white-space:nowrap}"
+          ".theme-switch label{position:relative;cursor:pointer;padding:6px 9px;font-size:13px;border-left:1px solid var(--border)}"
+          ".theme-switch label:first-child{border-left:0}"
+          ".theme-switch input{position:absolute;opacity:0;width:1px;height:1px}"
+          ".theme-switch label:has(input:checked){background:var(--button);font-weight:bold;text-decoration:underline}"
+          ".theme-switch label:focus-within{outline:2px solid currentColor;outline-offset:-2px}"
+          "@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:.640}}"
+          "</style></head>\r\n";
+        writtenBytes += write(newSocket, pageHead, strlen(pageHead));
 
         writtenBytes += (write(newSocket, " <body>\r\n",9));
         /* One SVG pattern is shared by every shutter symbol. */
         const char *slatDefs = "<svg width=\"0\" height=\"0\" aria-hidden=\"true\" style=\"position:absolute\"><defs><pattern id=\"slats\" width=\"20\" height=\"3\" patternUnits=\"userSpaceOnUse\"><rect width=\"20\" height=\"3\" fill=\"#87919d\"/><path d=\"M0 2.5H20\" stroke=\"#5b6673\" stroke-width=\".6\"/></pattern></defs></svg>\r\n";
         writtenBytes += write(newSocket, slatDefs, strlen(slatDefs));
-        writtenBytes += (write(newSocket, "  <h1>SMI Control</h1>\r\n",22));
+        const char *pageTitle =
+          "  <header class=\"page-head\"><h1>SMI Control</h1>"
+          "<div class=\"theme-switch\" role=\"group\" aria-label=\"Darstellung\">"
+          "<label><input type=\"radio\" name=\"theme\" value=\"auto\" checked>Auto</label>"
+          "<label><input type=\"radio\" name=\"theme\" value=\"light\">Hell</label>"
+          "<label><input type=\"radio\" name=\"theme\" value=\"dark\">Dunkel</label>"
+          "</div></header>\r\n";
+        writtenBytes += write(newSocket, pageTitle, strlen(pageTitle));
         for (loop = 0; loop < ctrlCount; loop ++) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
