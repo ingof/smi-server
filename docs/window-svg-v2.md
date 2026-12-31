@@ -96,3 +96,10 @@ https://github.com/ingof/smi-server/issues/3
 - Nach einem **STOP** über Web oder MQTT plant der SMI-Server für den betroffenen Motor sofort eine echte Positionsabfrage ein. Bei Gruppen-STOP werden die zur Gruppenmaske gehörenden Motoren einzeln abgefragt. **Keine Position wird geraten**; die Darstellung übernimmt erst die empfangene Position.
 - Die Weboberfläche fragt `/SmiStatus` alle 600 ms ab. MQTT-Publikationen erfolgen beim tatsächlichen Positions-Update.
 - Ohne erfolgreiche SMI-Positionsantwort ist eine aktualisierte Position nicht garantiert. Die SMI-Busabfragen laufen nacheinander, daher dauern Gruppenabfragen länger als Einzelmotoren.
+
+## Kompakte Bedienansicht – Bedienoptionen
+
+- **Zoom:** Auswahl von 50 %, 64 %, 75 %, 85 %, 100 %, 110 %, 125 % und 150 % oben rechts. Beim ersten Aufruf auf schmalen Mobilbrowsern voreingestellt 64 %, ansonsten 100 %. Der Browser speichert die Auswahl lokal pro Webserver-Adresse und behält sie bei Seitenneuladungen.
+- **Wände aus:** Blendet nur die äußeren Wandflächen und den dezenten Icon-Rand aus; Fensterrahmen, Lamellen und Landschaft bleiben sichtbar. Die Wahl wird ebenso lokal gespeichert.
+- **Gruppe ohne Einzelposition:** Neutrales schwarz-weißes Doppelfenster mit ungefähr 35 % geschlossenem Rollladen, statt gestricheltem Platzhalter; keine fiktive Istposition.
+- **Himmelsfarbe:** Tagsüber einfarbiges helles Türkis (`#B9FFFE`, entsprechend den Lüftungsschlitzen), auch bei niedrigem Sonnenstand. Nachts dunkles Blaugrau.
