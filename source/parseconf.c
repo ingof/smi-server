@@ -369,6 +369,16 @@ int setSection(char* section) {
     return EXIT_FAILURE;
   }
 
+  /* At present only interface:0 exists. Keep the unnumbered legacy
+   * [interface] alias above for existing installations.
+   * interface:1 and interface:2 are reserved for future Web/MQTT separation.
+   */
+  if (strcasecmp(sectionName, "interface") == 0 && number != 0) {
+    syslog(LOG_WARNING, "W Unsupported interface:%ld (only interface:0 is defined)", number);
+    confSectionNumber = -1;
+    return EXIT_FAILURE;
+  }
+
   confSectionNumber = (int)number;
   return EXIT_SUCCESS;
 }
