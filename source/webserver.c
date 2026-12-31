@@ -339,32 +339,7 @@ void handleWebserver(int socket) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
-        const char *statusScript =
-          "<script>(function(){"
-          "function clamp(v){return Math.max(0,Math.min(1,v));}"
-          "function draw(i,v){const svg=document.querySelector('svg.shutter-window[data-drive=\"'+i+'\"]');"
-          "if(!svg)return;"
-          "const n=+svg.dataset.count,h=+svg.dataset.pitch,full=+svg.dataset.innerheight;"
-          "const top=43,bottom=top+(n-1)*h,phase=clamp((v-80)/20);"
-          "const travel=v<=1?Math.max(0,v)*h*0.5:v<70?(0.5+(v-1)*(n-0.5)/69)*h:n*h;"
-          "svg.querySelectorAll('.window-slat').forEach(el=>{"
-          "const j=+el.dataset.index,base=+el.dataset.base;let y,visible=true;"
-          "if(v<70){y=top+travel-(n-j)*h;visible=y+h>top&&y<top+full;}"
-          "else if(v<80){y=top+j*h;}"
-          "else {let d=0;"
-          "for(let k=Math.max(0,j);k<n-1;k++){d+=1.8*clamp(phase*(n-1)-(n-2-k));}"
-          "y=top+j*h+d;"
-          "if(j<0)y=top+j*h+d;"
-          "}"
-          "if(j<0&&v<80)visible=false;"
-          "el.style.display=visible?'':'none';"
-          "el.setAttribute('transform','translate(0 '+(y-base).toFixed(3)+')');"
-          "});}"
-          "async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});"
-          "if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{"
-          "if(v===null)return;const p=document.getElementById('pos-'+i);if(p)p.textContent=v;"
-          "draw(i,v);});}catch(e){}}"
-          "setInterval(poll,1500);poll();})();</script>\r\n";
+        const char *statusScript = svg_dynamic_script();
         writtenBytes += write(newSocket, statusScript, strlen(statusScript));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
