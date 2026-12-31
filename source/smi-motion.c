@@ -42,8 +42,7 @@ static int motionConfigured(int id, int port)
 {
     return id >= 0 && id < MAX_DRIVES &&
            drive[id].bus == port &&
-           drive[id].id >= 0 && drive[id].id < DRIVES_PER_SMI_PORT &&
-           !drive[id].controlSwb;
+           drive[id].id >= 0 && drive[id].id < DRIVES_PER_SMI_PORT;
 }
 
 void smiMotionBeforeCommand(int port)
@@ -95,9 +94,12 @@ void smiMotionTrackDrive(int globalId, int commandCode)
         smiMotionAfterCommand(port);
     } else if (commandCode == 0) {
         moving[globalId] = 0;
-        /* The existing direct STOP handler already requests the position. */
-        needsPosition[globalId] = 0;
-        smiMotionAfterCommand(port);
+        /* Query the actual position immediately after STOP. Do not invent
+         * a target position; /SmiStatus and MQTT use the confirmed reply.
+         */
+        needsPosition[globalId] = 1;
+        positionRetries[globalId] = 0;
+        nextAt[port] = motionNow();
     }
 }
 
