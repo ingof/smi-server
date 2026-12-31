@@ -240,13 +240,13 @@ void handleWebserver(int socket) {
         // TODO: move string generation to smi-server.c or smi-serial.c ???!!!
 
         /* Keep form buffers on the heap: MAX_GROUPS may be sparsely populated. */
-        char (*ctrlBuff)[16384] = calloc(MAX_DRIVES + MAX_GROUPS, sizeof(*ctrlBuff));
+        char (*ctrlBuff)[32768] = calloc(MAX_DRIVES + MAX_GROUPS, sizeof(*ctrlBuff));
         if (ctrlBuff == NULL) {
           syslog(LOG_ERR, "E webserver: form allocation failed");
           close(newSocket);
           return;
         }
-        char ctrlTmpStr[12000];
+        char ctrlTmpStr[30000];
         int ctrlCount = 0;
         /* Mixed web display order: indices 0..MAX_DRIVES-1 refer to drives,
          * remaining indices to groups. Control IDs are never modified.
