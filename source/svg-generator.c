@@ -143,13 +143,19 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         if (svg_add(dst,cap,&used,"</g>") != 0) return -1;
     }
 
-    /* Frame goes on top; the moving slats disappear behind its upper edge. */
+    /* Four independent, solid-brown frame strips. Unlike a compound
+     * path this never risks filling the glass opening with frame colour.
+     * The shutters are clipped behind the top strip.
+     */
     if (svg_add(dst,cap,&used,
-        "<path d=\"M %.3f %.3f h %.3f v %.3f h -%.3f Z "
-        "M %.3f %.3f v %.3f h %.3f v -%.3f Z\" "
-        "fill=\"#904a06\" fill-rule=\"evenodd\"/>",
-        outerX, top-frame, outerW, innerH+2*frame,outerW,
-        innerX,top,innerH,innerW,innerH) != 0) return -1;
+        "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#904a06\"/>"
+        "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#904a06\"/>"
+        "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#904a06\"/>"
+        "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#904a06\"/>",
+        outerX,top-frame,outerW,frame,
+        outerX,top+innerH,outerW,frame,
+        outerX,top,frame,innerH,
+        innerX+innerW,top,frame,innerH) != 0) return -1;
 
     if (wings == 2) {
         double midX = innerX + (innerW-frame)/2.0;
