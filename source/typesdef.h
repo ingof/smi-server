@@ -77,6 +77,7 @@ typedef struct {
     int width; /* WINDOW_WIDTH_* */
     int isDoor;
     int wings; /* 1 or 2 */
+    char wallColor[7]; /* RGB hex without #; default FFFFFF */
 } WINDOW_STYLE;
 
 typedef struct {
