@@ -240,13 +240,13 @@ void handleWebserver(int socket) {
         // TODO: move string generation to smi-server.c or smi-serial.c ???!!!
 
         /* Keep form buffers on the heap: MAX_GROUPS may be sparsely populated. */
-        char (*ctrlBuff)[2048] = calloc(MAX_DRIVES + MAX_GROUPS, sizeof(*ctrlBuff));
+        char (*ctrlBuff)[16384] = calloc(MAX_DRIVES + MAX_GROUPS, sizeof(*ctrlBuff));
         if (ctrlBuff == NULL) {
           syslog(LOG_ERR, "E webserver: form allocation failed");
           close(newSocket);
           return;
         }
-        char ctrlTmpStr[256];
+        char ctrlTmpStr[12000];
         int ctrlCount = 0;
         /* Mixed web display order: indices 0..MAX_DRIVES-1 refer to drives,
          * remaining indices to groups. Control IDs are never modified.
@@ -280,24 +280,11 @@ void handleWebserver(int socket) {
             loop = webOrder[i];
           if ((drive[loop].id != -1) && (drive[loop].name[0] != 0)) {
             strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
-            /* 20 illustrated 5% positions from 5..100, plus fully open at 0.
-             * The blind covers the window from 0..90%; at 95% ventilation
-             * slits are half closed, and at 100% they disappear.
-             */
-            int shutterStep = (int)((drive[loop].actualPos / 655.35 + 2.5) / 5.0) * 5;
-            if (shutterStep < 0) shutterStep = 0;
-            if (shutterStep > 100) shutterStep = 100;
-            double curtainHeight = 24.0 * ((shutterStep < 90) ? shutterStep : 90) / 90.0;
-            double slitWidth = (shutterStep <= 90) ? 1.3 : ((shutterStep == 95) ? 0.65 : 0.0);
-            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr),
-                     "<svg class=\\"shutter\\" viewBox=\\"0 0 24 28\\" width=\\"24\\" height=\\"28\\" aria-label=\\"Rollladen\\">"
-                     "<rect x=\\"1\\" y=\\"1\\" width=\\"22\\" height=\\"26\\" fill=\\"#cde9f5\\"/>"
-                     "<clipPath id=\\"clip-%d\\"><rect id=\\"shade-%d\\" x=\\"2\\" y=\\"2\\" width=\\"20\\" height=\\"%.2f\\"/></clipPath>"
-                     "<g clip-path=\\"url(#clip-%d)\\"><rect x=\\"2\\" y=\\"2\\" width=\\"20\\" height=\\"24\\" fill=\\"#87919d\\"/>"
-                     "<path id=\\"vents-%d\\" d=\\"M2 5H22 M2 9H22 M2 13H22 M2 17H22 M2 21H22 M2 25H22\\" stroke=\\"#d7f0f8\\" stroke-width=\\"%.2f\\"/></g>"
-                     "<rect x=\\"1\\" y=\\"1\\" width=\\"22\\" height=\\"26\\" fill=\\"none\\" stroke=\\"#667\\"/></svg> ",
-                     loop, loop, curtainHeight, loop, loop, slitWidth);
-            strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
+            /* Generate compact SVG independently of HTTP and control IDs. */
+            {
+              int svgLength = svg_generate_window(ctrlTmpStr, sizeof(ctrlTmpStr), loop);
+              if (svgLength > 0) strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
+            }
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"id\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -352,7 +339,32 @@ void handleWebserver(int socket) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
-        const char *statusScript = "<script>(function(){function draw(i,v){const step=Math.round(Math.max(0,Math.min(100,v))/5)*5;const shade=document.getElementById('shade-'+i);if(shade)shade.setAttribute('height',(24*Math.min(step,90)/90).toFixed(2));const vents=document.getElementById('vents-'+i);if(vents)vents.setAttribute('stroke-width',step<=90?1.3:step===95?0.65:0);}async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{if(v===null)return;const p=document.getElementById('pos-'+i);if(p)p.textContent=v;draw(i,v);});}catch(e){}}setInterval(poll,1500);poll();})();</script>\\r\\n";
+        const char *statusScript =
+          "<script>(function(){"
+          "function clamp(v){return Math.max(0,Math.min(1,v));}"
+          "function draw(i,v){const svg=document.querySelector('svg.shutter-window[data-drive=\"'+i+'\"]');"
+          "if(!svg)return;"
+          "const n=+svg.dataset.count,h=+svg.dataset.pitch,full=+svg.dataset.innerheight;"
+          "const top=43,bottom=top+(n-1)*h,phase=clamp((v-80)/20);"
+          "const travel=v<=1?Math.max(0,v)*h*0.5:v<70?(0.5+(v-1)*(n-0.5)/69)*h:n*h;"
+          "svg.querySelectorAll('.window-slat').forEach(el=>{"
+          "const j=+el.dataset.index,base=+el.dataset.base;let y,visible=true;"
+          "if(v<70){y=top+travel-(n-j)*h;visible=y+h>top&&y<top+full;}"
+          "else if(v<80){y=top+j*h;}"
+          "else {let d=0;"
+          "for(let k=Math.max(0,j);k<n-1;k++){d+=1.8*clamp(phase*(n-1)-(n-2-k));}"
+          "y=top+j*h+d;"
+          "if(j<0)y=top+j*h+d;"
+          "}"
+          "if(j<0&&v<80)visible=false;"
+          "el.style.display=visible?'':'none';"
+          "el.setAttribute('transform','translate(0 '+(y-base).toFixed(3)+')');"
+          "});}"
+          "async function poll(){try{const r=await fetch('/SmiStatus',{cache:'no-store'});"
+          "if(!r.ok)return;const d=await r.json();d.positions.forEach((v,i)=>{"
+          "if(v===null)return;const p=document.getElementById('pos-'+i);if(p)p.textContent=v;"
+          "draw(i,v);});}catch(e){}}"
+          "setInterval(poll,1500);poll();})();</script>\r\n";
         writtenBytes += write(newSocket, statusScript, strlen(statusScript));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
