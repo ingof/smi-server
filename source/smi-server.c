@@ -64,6 +64,9 @@ long timeoutSMI=8000;
 long timeoutSWB=3000;
 int tcpControlPort=8088;
 int webEnabled=1; /* Preserve existing HTTP behavior by default. */
+/* Optional site coordinates. Unset suppresses solar position in V2 icons. */
+double siteLatitude = 999.0;
+double siteLongitude = 999.0;
 int openHABPort=8088;
 char openHABHost[30];
 char openHABGet[30];
