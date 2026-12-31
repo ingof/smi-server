@@ -4,6 +4,7 @@
 
 extern DRIVE drive[MAX_DRIVES];
 extern GROUP group[MAX_GROUPS];
+extern WINDOW_STYLE windowStyles[MAX_WINDOW_STYLES];
 extern BUTTON button[MAX_BUTTONS];
 // extern int tcpWEB=8088;
 extern char serialSMI[MAX_SMI_PORTS][40];
@@ -37,6 +38,7 @@ int setValue(char* name, char* value);
 int setInterface(char* name, char* value);
 int setSwitch(char* name, char* value);
 int setDrive(char* name, char* value);
+int setWindowStyle(char* name, char* value);
 int setGeneral(char* name, char* value);
 
 #endif /* parseconf.h */
