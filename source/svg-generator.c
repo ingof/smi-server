@@ -79,7 +79,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "<stop offset=\"100%%\" stop-color=\"#4d9d36\"/>"
         "</linearGradient>"
         "</defs>"
-        "<rect width=\"300\" height=\"340\" fill=\"#%s\"/>"
+        "<rect class=\"window-wall\" width=\"300\" height=\"340\" fill=\"#%s\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#b9fffe\" data-skyid=\"%d\"/>",
         id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,isDoor,
         id,innerX,top,innerW,innerH,id,id,id,id,id,s->wallColor,innerX,top,innerW,innerH,id) != 0) return -1;
@@ -166,7 +166,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
     /* A subtle outline keeps white wall icons visible on white pages. */
     if (svg_add(dst,cap,&used,
         "<rect x=\"0.5\" y=\"0.5\" width=\"299\" height=\"339\" "
-        "fill=\"none\" stroke=\"#dcdcdc\" stroke-width=\"1\"/>"
+        "fill=\"none\" stroke=\"#dcdcdc\" stroke-width=\"1\" class=\"window-wall-outline\"/>"
         "</svg>") != 0) return -1;
     return (int)used;
 }
@@ -181,6 +181,12 @@ static const char *svg_dynamic_script(void) {
     "let theme='auto';try{const saved=localStorage.getItem('smi-theme');if(['auto','light','dark'].includes(saved))theme=saved;}catch(e){}\n"
     "applyTheme(theme);\n"
     "document.querySelectorAll('input[name=\\\"theme\\\"]').forEach(el=>{el.checked=el.value===theme;el.addEventListener('change',()=>{if(!el.checked)return;applyTheme(el.value);try{localStorage.setItem('smi-theme',el.value);}catch(e){}});});\n"
+    "function applyZoom(percent){document.documentElement.style.setProperty(\'--page-zoom\',(percent/100).toFixed(2));}\n"
+    "const isSmall=matchMedia(\'(max-width:600px)\').matches;let zoom=isSmall?64:100;try{const saved=Number(localStorage.getItem(\'smi-zoom\'));if([50,64,75,85,100,110,125,150].includes(saved))zoom=saved;}catch(e){}\n"
+    "applyZoom(zoom);const zoomControl=document.getElementById(\'ui-zoom\');if(zoomControl){zoomControl.value=String(zoom);zoomControl.addEventListener(\'change\',()=>{zoom=Number(zoomControl.value);applyZoom(zoom);try{localStorage.setItem(\'smi-zoom\',String(zoom));}catch(e){}});}\n"
+    "const wallsControl=document.getElementById(\'hide-walls\');let hideWalls=false;try{hideWalls=localStorage.getItem(\'smi-hide-walls\')===\'1\';}catch(e){}\n"
+    "function setWalls(hidden){document.documentElement.classList.toggle(\'hide-walls\',hidden);}\n"
+    "setWalls(hideWalls);if(wallsControl){wallsControl.checked=hideWalls;wallsControl.addEventListener(\'change\',()=>{hideWalls=wallsControl.checked;setWalls(hideWalls);try{localStorage.setItem(\'smi-hide-walls\',hideWalls?\'1\':\'0\');}catch(e){}});}\n"
     "const RAD=Math.PI/180;\n"
     "const deg=x=>x/RAD;\n"
     "const clamp=x=>Math.max(0,Math.min(1,x));\n"
@@ -208,7 +214,7 @@ static const char *svg_dynamic_script(void) {
     "  }\n"
     "  const pos=sunPosition(when,latitude,longitude);\n"
     "  const sky=svg.querySelector('.window-sky');\n"
-    "  if(sky)sky.setAttribute('fill',pos.altitude< -6?'#303D4A':pos.altitude<7?'#d9b8a4':'#b9fffe');\n"
+    "  if(sky)sky.setAttribute('fill',pos.altitude< -1?'#303D4A':'#b9fffe');\n"
     "  const angle=((pos.azimuth-(+svg.dataset.azimuth)+540)%360)-180;\n"
     "  const opening=sky?sky.getBBox():{x:70,y:43,width:160,height:160};\n"
     "  const horizon=opening.y+opening.height*(svg.dataset.door==='1'?0.50:0.67);\n"
