@@ -9,12 +9,14 @@ In der bestehenden `[interface:0]`-Sektion geografische Dezimalgrade ergänzen. 
 
 ```ini
 [interface:0]
-latitude=50.90
-longitude=7.40
+# Beispielstandort: Domplatz Münster
+latitude=51.96250
+longitude=7.62556
 ```
 
-Die Zahlen oben sind **nur ein Beispiel** und müssen durch die tatsächlichen
-Standortkoordinaten ersetzt werden. Die Zeitzone des Browsers spielt keine Rolle;
+Das Beispiel verwendet den **Domplatz in Münster** (51,96250° N, 7,62556° O).
+Für eine echte Installation müssen die Koordinaten durch den jeweiligen
+Standort ersetzt werden, beispielsweise die eigenen Koordinaten in Altenberge. Die Zeitzone des Browsers spielt keine Rolle;
 die astronomische Berechnung verwendet die aktuelle UTC-Zeit.
 
 Solange eine oder beide Koordinaten fehlen, wird **keine Sonne angezeigt**.
@@ -77,9 +79,9 @@ abweichende Ausrichtung je Drive setzen.
 - Sonne liegt vor dem SVG-Himmel und hinter Gras, Hecke, Fensterrahmen und Lamellen.
 - Individuelle Berechnung des Sonnenwinkels je Fenster. Sonne außerhalb des
   sichtbaren Ausschnitts oder hinter dem Fenster wird ausgeblendet.
-- Taghimmel, Dämmerung und Nachthimmel verwenden SVG-Farbverläufe.
-  `<linearGradient>` und `<radialGradient>` werden direkt von SVG unterstützt:
-  hierfür ist keine PNG-/WebP-Datei erforderlich.
+- Taghimmel und Nachthimmel verwenden ruhige, einfarbige SVG-Farben; nur der
+  Sonnenlichtschein und das Gras können einen SVG-Farbverlauf erhalten.
+  SVG unterstützt `<linearGradient>` und `<radialGradient>` ohne zusätzliche Bilddateien.
 - Eine spätere fotorealistische Hecke als WebP/PNG wäre möglich, ist aber für
   die kompakte, offline nutzbare V2-Darstellung nicht notwendig.
 
