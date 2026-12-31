@@ -76,7 +76,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
             "</clipPath></defs><g clip-path=\"url(#winclip-%d-%d)\">",
             id,pane,paneX,top,paneW,innerH,id,pane) != 0) return -1;
         /* Draw bottom first, top last, so upper slats cover lower vents. */
-        for (index = count + reserve - 1; index >= 0; --index) {
+        for (index = count - 1; index >= -reserve; --index) {
             double y = top + index*pitch;
             double offset = (index%3==0 ? 0.0 : index%3==1 ? pitch*0.25 : pitch*0.5);
             /* The dash period and rounded ends are fixed, not scaled by window width. */
