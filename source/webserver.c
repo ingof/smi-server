@@ -304,7 +304,7 @@ void handleWebserver(int socket) {
           // if ((group[loop].smiID[0] > 0) & (group[loop].smiID[1] > 0)) {
           // if (true) {
             strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
-            strcat(ctrlBuff[ctrlCount], "<svg class=\"shutter shutter-group\" viewBox=\"0 0 24 28\" width=\"24\" height=\"28\" aria-label=\"Gruppe, keine Einzelposition\"><rect x=\"1\" y=\"1\" width=\"22\" height=\"26\" fill=\"#e8e8e8\" stroke=\"#999\" stroke-dasharray=\"2 2\"/><path d=\"M5 8H19 M5 14H19 M5 20H19\" stroke=\"#b0b0b0\" stroke-width=\"2\"/></svg> ");
+            strcat(ctrlBuff[ctrlCount], svg_generate_group_placeholder());
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"grp\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -335,20 +335,20 @@ void handleWebserver(int socket) {
           ":root{color-scheme:light;--bg:#fff;--fg:#1f2429;--button:#f5f5f5;--border:#b8bec4}"
           "html[data-theme=dark]{color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}"
           "@media(prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}}"
-          "body{background:var(--bg);color:var(--fg);font-family:Arial,Helvetica,sans-serif}"
+          "body{background:var(--bg);color:var(--fg);font-family:Arial,Helvetica,sans-serif;zoom:var(--page-zoom,1)}"
           "form{margin:0 0 3px 0;white-space:nowrap}"
           "button{height:28px;vertical-align:middle;background:var(--button);color:var(--fg);border:1px solid var(--border);border-radius:3px}"
-          ".shutter{vertical-align:middle;margin-right:4px}"
+          ".shutter{vertical-align:middle;margin-right:4px}.hide-walls .window-wall,.hide-walls .window-wall-outline{display:none}"
           ".position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}"
           ".page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-bottom:12px}"
-          ".page-head h1{margin:0;font-size:1.75em}"
+          ".page-head h1{margin:0;font-size:1.75em}.display-options{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}"
           ".theme-switch{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:5px;overflow:hidden;white-space:nowrap}"
           ".theme-switch label{position:relative;cursor:pointer;padding:6px 9px;font-size:13px;border-left:1px solid var(--border)}"
           ".theme-switch label:first-child{border-left:0}"
           ".theme-switch input{position:absolute;opacity:0;width:1px;height:1px}"
           ".theme-switch label:has(input:checked){background:var(--button);font-weight:bold;text-decoration:underline}"
           ".theme-switch label:focus-within{outline:2px solid currentColor;outline-offset:-2px}"
-          "@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:.640}}"
+          "@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:var(--page-zoom,.64)}}"
           "</style></head>\r\n";
         writtenBytes += write(newSocket, pageHead, strlen(pageHead));
 
@@ -358,11 +358,11 @@ void handleWebserver(int socket) {
         writtenBytes += write(newSocket, slatDefs, strlen(slatDefs));
         const char *pageTitle =
           "  <header class=\"page-head\"><h1>SMI Control</h1>"
-          "<div class=\"theme-switch\" role=\"group\" aria-label=\"Darstellung\">"
+          "<div class=\"display-options\"><div class=\"theme-switch\" role=\"group\" aria-label=\"Darstellung\">"
           "<label><input type=\"radio\" name=\"theme\" value=\"auto\" checked>Auto</label>"
           "<label><input type=\"radio\" name=\"theme\" value=\"light\">Hell</label>"
           "<label><input type=\"radio\" name=\"theme\" value=\"dark\">Dunkel</label>"
-          "</div></header>\r\n";
+          "</div><label class=\"wall-option\" title=\"Wandfläche der Fenster ausblenden\"><input type=\"checkbox\" id=\"hide-walls\"> Wände aus</label><label class=\"zoom-option\" for=\"ui-zoom\">Zoom <select id=\"ui-zoom\" aria-label=\"Zoom der Weboberfläche\"><option value=\"50\">50%</option><option value=\"64\">64%</option><option value=\"75\">75%</option><option value=\"85\">85%</option><option value=\"100\" selected>100%</option><option value=\"110\">110%</option><option value=\"125\">125%</option><option value=\"150\">150%</option></select></label></div></header>\r\n";
         writtenBytes += write(newSocket, pageTitle, strlen(pageTitle));
         for (loop = 0; loop < ctrlCount; loop ++) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
