@@ -14,6 +14,8 @@ extern long timeoutSMI;
 extern long timeoutSWB;
 extern int tcpControlPort;
 extern int webEnabled;
+extern double siteLatitude;
+extern double siteLongitude;
 extern int openHABPort;
 extern char openHABGet[30];
 extern char openHABHost[30];
