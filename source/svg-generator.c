@@ -52,7 +52,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
     if (svg_add(dst,cap,&used,
         "<svg class=\"shutter shutter-window\" data-drive=\"%d\" "
         "data-count=\"%d\" data-pitch=\"%.4f\" data-innerheight=\"%.4f\" "
-        "data-azimuth=\"%u\" data-latitude=\"%.6f\" data-longitude=\"%.6f\" "
+        "data-azimuth=\"%u\" data-latitude=\"%.6f\" data-longitude=\"%.6f\" data-door=\"%d\" "
         "viewBox=\"0 0 300 340\" width=\"30\" height=\"34\" "
         "role=\"img\" aria-label=\"Rollladenposition\">"
         "<defs>"
@@ -64,6 +64,10 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "<linearGradient id=\"nightgrad-%d\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
         "<stop offset=\"0%%\" stop-color=\"#172331\"/>"
         "<stop offset=\"100%%\" stop-color=\"#303D4A\"/>"
+        "</linearGradient>"
+        "<linearGradient id=\"twilightgrad-%d\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0%%\" stop-color=\"#9cb9d1\"/>"
+        "<stop offset=\"100%%\" stop-color=\"#f0aa72\"/>"
         "</linearGradient>"
         "<radialGradient id=\"sunglow-%d\">"
         "<stop offset=\"0%%\" stop-color=\"#ffef72\" stop-opacity=\"0.75\"/>"
@@ -77,8 +81,8 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "</defs>"
         "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"url(#skygrad-%d)\"/>",
-        id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,
-        id,innerX,top,innerW,innerH,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
+        id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,isDoor,
+        id,innerX,top,innerW,innerH,id,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
 
     /* The sun is always behind grass, hedge, shutters and window frame,
      * but in front of the sky. Each window uses its own azimuth and coordinates.
