@@ -82,7 +82,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#b9fffe\" data-skyid=\"%d\"/>",
         id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,isDoor,
-        id,innerX,top,innerW,innerH,id,id,id,id,id,innerX,top,innerW,innerH,id,id) != 0) return -1;
+        id,innerX,top,innerW,innerH,id,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
 
     /* The sun is always behind grass, hedge, shutters and window frame,
      * but in front of the sky. Each window uses its own azimuth and coordinates.
