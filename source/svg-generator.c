@@ -171,6 +171,31 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
     return (int)used;
 }
 
+/* Neutral two-wing window placeholder for groups: fixed approximately 35% shutter.
+ * It carries no drive ID and is therefore never modified by the position poll.
+ */
+static const char *svg_generate_group_placeholder(void) {
+    return
+      "<svg class=\"shutter shutter-group\" viewBox=\"0 0 300 340\" "
+      "width=\"30\" height=\"34\" role=\"img\" "
+      "aria-label=\"Gruppe, keine Einzelposition\">"
+      "<rect class=\"window-wall\" width=\"300\" height=\"340\" fill=\"#f2f2f2\"/>"
+      "<rect x=\"42\" y=\"43\" width=\"216\" height=\"160\" fill=\"#e1e1e1\"/>"
+      "<g fill=\"#a4a4a4\" stroke=\"#777\" stroke-width=\"0.7\">"
+      "<path d=\"M42 43h216v19H42z M42 62h216v19H42z M42 81h216v18H42z\"/>"
+      "</g>"
+      "<g fill=\"#777\">"
+      "<rect x=\"29\" y=\"30\" width=\"242\" height=\"13\"/>"
+      "<rect x=\"29\" y=\"203\" width=\"242\" height=\"13\"/>"
+      "<rect x=\"29\" y=\"43\" width=\"13\" height=\"160\"/>"
+      "<rect x=\"258\" y=\"43\" width=\"13\" height=\"160\"/>"
+      "<rect x=\"143\" y=\"43\" width=\"13\" height=\"160\"/>"
+      "</g>"
+      "<rect class=\"window-wall-outline\" x=\"0.5\" y=\"0.5\" "
+      "width=\"299\" height=\"339\" fill=\"none\" stroke=\"#dcdcdc\" stroke-width=\"1\"/>"
+      "</svg> ";
+}
+
 /* Self-contained, browser-side animation and solar geometry for every drive. */
 static const char *svg_dynamic_script(void) {
   return
