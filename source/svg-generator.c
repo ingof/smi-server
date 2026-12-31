@@ -79,10 +79,10 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "<stop offset=\"100%%\" stop-color=\"#4d9d36\"/>"
         "</linearGradient>"
         "</defs>"
-        "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
+        "<rect width=\"300\" height=\"340\" fill=\"#%s\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#b9fffe\" data-skyid=\"%d\"/>",
         id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,isDoor,
-        id,innerX,top,innerW,innerH,id,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
+        id,innerX,top,innerW,innerH,id,id,id,id,id,s->wallColor,innerX,top,innerW,innerH,id) != 0) return -1;
 
     /* The sun is always behind grass, hedge, shutters and window frame,
      * but in front of the sky. Each window uses its own azimuth and coordinates.
@@ -163,7 +163,11 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
            "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#904a06\"/>",
            midX,top,frame,innerH) != 0) return -1;
     }
-    if (svg_add(dst,cap,&used,"</svg>") != 0) return -1;
+    /* A subtle outline keeps white wall icons visible on white pages. */
+    if (svg_add(dst,cap,&used,
+        "<rect x=\"0.5\" y=\"0.5\" width=\"299\" height=\"339\" "
+        "fill=\"none\" stroke=\"#dcdcdc\" stroke-width=\"1\"/>"
+        "</svg>") != 0) return -1;
     return (int)used;
 }
 
