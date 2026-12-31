@@ -8,6 +8,10 @@
 #define NO 0
 
 #define MAX_ITEMS 29
+#define MAX_WINDOW_STYLES 16
+#define WINDOW_WIDTH_NARROW 0
+#define WINDOW_WIDTH_NORMAL 1
+#define WINDOW_WIDTH_WIDE 2
 
 #include "configuration.h"	/* global configuration headder */
 
@@ -62,9 +66,18 @@ typedef struct {
     unsigned int direction;  // cardinal direction of window
     int controlSwb;     // TRUE if communikation via SWB-Bus
     unsigned int displayOrder; /* Web UI only; defaults to drive index. */
+    int windowStyle; /* 1..MAX_WINDOW_STYLES; default 1 */
     unsigned int actualPos;
     unsigned int storedPos[2];
 } DRIVE;
+
+/* Shared, optional visual presets. Independent from SMI drive/group IDs. */
+typedef struct {
+    char name[MAX_ITEMS];
+    int width; /* WINDOW_WIDTH_* */
+    int isDoor;
+    int wings; /* 1 or 2 */
+} WINDOW_STYLE;
 
 typedef struct {
     char name[MAX_ITEMS];
