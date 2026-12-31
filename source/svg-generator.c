@@ -55,6 +55,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "viewBox=\"0 0 300 340\" width=\"30\" height=\"34\" "
         "role=\"img\" aria-label=\"Rollladenposition\">"
         "<defs>"
+        "<clipPath id=\"bgclip-%d\"><rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\"/></clipPath>"
         "<linearGradient id=\"skygrad-%d\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
         "<stop offset=\"0%%\" stop-color=\"#a7d7f6\"/>"
         "<stop offset=\"100%%\" stop-color=\"#d6f5fa\"/>"
@@ -66,7 +67,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "</defs>"
         "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"url(#skygrad-%d)\"/>",
-        id,count,pitch,innerH,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
+        id,count,pitch,innerH,id,innerX,top,innerW,innerH,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
 
     /* Background remains behind every movable slat, including for doors.
      * Hedge sits immediately above the grass at a fixed horizon.
@@ -75,11 +76,12 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         double horizon = top + innerH * (isDoor ? 0.5 : 0.67);
         double hedgeHeight = innerH * 0.065;
         if (svg_add(dst,cap,&used,
+            "<g clip-path=\"url(#bgclip-%d)\">"
             "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"url(#grassgrad-%d)\"/>"
             "<path d=\"M %.3f %.3f "
             "q 6 -%.3f 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 t 12 0 "
-            "v %.3f h -%.3f Z\" fill=\"#4c853b\"/>",
-            innerX,horizon,innerW,top+innerH-horizon,id,
+            "v %.3f h -%.3f Z\" fill=\"#4c853b\"/></g>",
+            id,innerX,horizon,innerW,top+innerH-horizon,id,
             innerX,horizon,hedgeHeight,
             hedgeHeight,innerW+40.0) != 0) return -1;
     }
