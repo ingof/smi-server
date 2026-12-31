@@ -80,7 +80,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "</linearGradient>"
         "</defs>"
         "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
-        "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"url(#skygrad-%d)\"/>",
+        "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"#b9fffe\" data-skyid=\"%d\"/>",
         id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,isDoor,
         id,innerX,top,innerW,innerH,id,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
 
@@ -194,7 +194,7 @@ static const char *svg_dynamic_script(void) {
     "  }\n"
     "  const pos=sunPosition(when,latitude,longitude);\n"
     "  const sky=svg.querySelector('.window-sky');\n"
-    "  if(sky)sky.setAttribute('fill','url(#'+(pos.altitude< -6?'nightgrad-':pos.altitude<7?'twilightgrad-':'skygrad-')+id+')');\n"
+    "  if(sky)sky.setAttribute('fill',pos.altitude< -6?'#303D4A':pos.altitude<7?'#d9b8a4':'#b9fffe');\n"
     "  const angle=((pos.azimuth-(+svg.dataset.azimuth)+540)%360)-180;\n"
     "  const opening=sky?sky.getBBox():{x:70,y:43,width:160,height:160};\n"
     "  const horizon=opening.y+opening.height*(svg.dataset.door==='1'?0.50:0.67);\n"
