@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <ctype.h>
 #include <limits.h>
 #include <string.h>
 #include <strings.h>
@@ -58,6 +59,7 @@ void initData(void) {
     windowStyles[i].width = WINDOW_WIDTH_NORMAL;
     windowStyles[i].isDoor = 0;
     windowStyles[i].wings = 1;
+    strcpy(windowStyles[i].wallColor, "FFFFFF");
   }
   for (i = 0; i < MAX_DRIVES; i++) {
     drive[i].bus = -1;
@@ -576,6 +578,15 @@ int setWindowStyle(char *name, char *value) {
     if (!parseDisplayOrder(value, &number) || (number != 1 && number != 2))
       return EXIT_FAILURE;
     style->wings = (int)number;
+  } else if (strcmp(name, "wallColor") == 0) {
+    size_t i;
+    /* The config parser uses '#' for comments, so require bare RRGGBB. */
+    if (strlen(value) != 6) return EXIT_FAILURE;
+    for (i = 0; i < 6; i++)
+      if (!isxdigit((unsigned char)value[i])) return EXIT_FAILURE;
+    for (i = 0; i < 6; i++)
+      style->wallColor[i] = (char)toupper((unsigned char)value[i]);
+    style->wallColor[6] = '\0';
   } else {
     return EXIT_FAILURE;
   }
