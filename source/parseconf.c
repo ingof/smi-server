@@ -53,10 +53,17 @@ static int parseDisplayOrder(const char *text, unsigned int *destination) {
 
 void initData(void) {
   int i, j, k;
+  for (i = 0; i < MAX_WINDOW_STYLES; i++) {
+    windowStyles[i].name[0] = '\0';
+    windowStyles[i].width = WINDOW_WIDTH_NORMAL;
+    windowStyles[i].isDoor = 0;
+    windowStyles[i].wings = 1;
+  }
   for (i = 0; i < MAX_DRIVES; i++) {
     drive[i].bus = -1;
     drive[i].id = -1;
     drive[i].displayOrder = 65536u + (unsigned int)i;
+    drive[i].windowStyle = 1;
     strcpy(drive[i].name, "");
     strcpy(drive[i].openHABItem, ""); // http://1.2.3.4:8080/classicui/CMD?openHABItem=100
     drive[i].addr = 0;
@@ -376,6 +383,8 @@ int setValue(char* name, char* value) {
     return setDrive(name, value);
   } else if (strcasecmp(confSectionName,"group")==0) {
     return setGroup(name, value);
+  } else if (strcasecmp(confSectionName,"windowStyle")==0) {
+    return setWindowStyle(name, value);
   } else {
     syslog(LOG_NOTICE, "N %3d: unknown section: \'%s#%d\' , value: \'%s#%s\'", lineCnt, confSectionName, confSectionNumber, name, value);
     return(EXIT_FAILURE);
@@ -520,6 +529,34 @@ int setSwitch(char* name, char* value) {
   return(EXIT_SUCCESS);
 };
 
+/* Reusable geometry presets: [windowStyle:1] through [windowStyle:16]. */
+int setWindowStyle(char *name, char *value) {
+  WINDOW_STYLE *style;
+  unsigned int number;
+  if (confSectionNumber < 1 || confSectionNumber > MAX_WINDOW_STYLES)
+    return EXIT_FAILURE;
+  style = &windowStyles[confSectionNumber - 1];
+  if (strcmp(name, "name") == 0) {
+    snprintf(style->name, sizeof(style->name), "%s", value);
+  } else if (strcmp(name, "width") == 0) {
+    if (strcasecmp(value, "narrow") == 0) style->width = WINDOW_WIDTH_NARROW;
+    else if (strcasecmp(value, "normal") == 0) style->width = WINDOW_WIDTH_NORMAL;
+    else if (strcasecmp(value, "wide") == 0) style->width = WINDOW_WIDTH_WIDE;
+    else return EXIT_FAILURE;
+  } else if (strcmp(name, "type") == 0) {
+    if (strcasecmp(value, "window") == 0) style->isDoor = 0;
+    else if (strcasecmp(value, "door") == 0) style->isDoor = 1;
+    else return EXIT_FAILURE;
+  } else if (strcmp(name, "wings") == 0) {
+    if (!parseDisplayOrder(value, &number) || (number != 1 && number != 2))
+      return EXIT_FAILURE;
+    style->wings = (int)number;
+  } else {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
 int setDrive(char* name, char* value) {
   // syslog(LOG_DEBUG, "D setDrive: name=%s value=%s section=%d", name, value, confSectionNumber);
   char* tmpName;
@@ -537,6 +574,13 @@ int setDrive(char* name, char* value) {
   if (strncmp(tmpName, "name", SECT_MAX_CHAR) == 0) {
     snprintf(drive[confSectionNumber].name, sizeof(drive[confSectionNumber].name), "%.*s", STRING_MAX_CHAR, value);
     syslog(LOG_DEBUG, "D %3d: drive%0*d.%s = \'%s\'", lineCnt, DRIVE_NUMBER_WIDTH, confSectionNumber, tmpName, drive[confSectionNumber].name);
+  }
+  else if (strcmp(tmpName, "windowStyle") == 0) {
+    unsigned int style;
+    if (parseDisplayOrder(value, &style) && style >= 1 && style <= MAX_WINDOW_STYLES)
+      drive[confSectionNumber].windowStyle = (int)style;
+    else
+      syslog(LOG_WARNING, "W Invalid drive windowStyle %s (allowed 1..%d)", value, MAX_WINDOW_STYLES);
   }
   else if (strcmp(tmpName, "displayOrder") == 0) {
     if (!parseDisplayOrder(value, &drive[confSectionNumber].displayOrder))
