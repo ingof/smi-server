@@ -30,12 +30,14 @@ name=Einzelfenster
 width=normal
 type=window
 wings=1
+wallColor=FFFFFF
 
 [windowStyle:2]
 name=Doppelfenster
 width=normal
 type=window
 wings=2
+wallColor=F4F4F4
 
 [windowStyle:3]
 name=Schmales Fenster
@@ -69,7 +71,7 @@ direction=225
 `windowStyle` ist optional; Standard ist Style 1.
 Es stehen 16 Style-Sektionen zur Verfügung. Zulässige Breiten:
 `narrow`, `normal`, `wide`. `type` ist `window` oder `door`;
-`wings` ist 1 oder 2. `direction` ist der Fensterazimut in Grad
+`wings` ist 1 oder 2. `wallColor` ist die Wandfarbe als sechsstelliger RGB-Hexwert **ohne `#`**, zum Beispiel `FFFFFF` für Weiß oder `F4F4F4` für Hellgrau. Ohne Angabe ist die Wand weiß und erhält einen dezenten hellgrauen Rand. `direction` ist der Fensterazimut in Grad
 (0° Nord, 90° Ost, 180° Süd, 270° West); für Erkerfenster die
 abweichende Ausrichtung je Drive setzen.
 
@@ -87,3 +89,10 @@ abweichende Ausrichtung je Drive setzen.
 
 Die große Raum-/openHAB-Ansicht mit eigener Sonnenübersicht ist V3:
 https://github.com/ingof/smi-server/issues/3
+
+## Weboberfläche und STOP
+
+- Oben rechts hinter **SMI Control** befindet sich ein 3-Stufen-Umschalter: **Auto / Hell / Dunkel**. Auto verwendet die Systemeinstellung (`prefers-color-scheme`). Die Wahl wird pro Browser über `localStorage` gespeichert.
+- Nach einem **STOP** über Web oder MQTT plant der SMI-Server für den betroffenen Motor sofort eine echte Positionsabfrage ein. Bei Gruppen-STOP werden die zur Gruppenmaske gehörenden Motoren einzeln abgefragt. **Keine Position wird geraten**; die Darstellung übernimmt erst die empfangene Position.
+- Die Weboberfläche fragt `/SmiStatus` alle 600 ms ab. MQTT-Publikationen erfolgen beim tatsächlichen Positions-Update.
+- Ohne erfolgreiche SMI-Positionsantwort ist eine aktualisierte Position nicht garantiert. Die SMI-Busabfragen laufen nacheinander, daher dauern Gruppenabfragen länger als Einzelmotoren.
