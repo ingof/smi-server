@@ -5,10 +5,10 @@ wird aus `/SmiStatus` aktualisiert; die Darstellung benutzt eigene Lamellenobjek
 
 ## Standort für Sonnenstand (optional)
 
-In der bestehenden `[interface]`-Sektion geografische Dezimalgrad ergänzen:
+In der bestehenden `[interface:0]`-Sektion geografische Dezimalgrade ergänzen. Aktuell gibt es nur `interface:0`; `interface:1` und `interface:2` bleiben für eine spätere Trennung von Web und MQTT reserviert. Die bisherige Schreibweise `[interface]` wird aus Kompatibilitätsgründen weiterhin akzeptiert:
 
 ```ini
-[interface]
+[interface:0]
 latitude=50.90
 longitude=7.40
 ```
