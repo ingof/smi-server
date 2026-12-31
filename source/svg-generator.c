@@ -22,8 +22,8 @@ static int svg_add(char *dst, size_t cap, size_t *used, const char *fmt, ...) {
  */
 static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
     WINDOW_STYLE *s;
-    int styleId, wings, isDoor, count, reserve, index, pane, i;
-    double width, frame, innerX, top, innerH, pitch, innerW, shift, outerX, outerW;
+    int styleId, wings, isDoor, count, reserve, index, pane;
+    double width, frame, innerX, top, innerH, pitch, innerW, outerX, outerW;
     size_t used = 0;
     int id = driveIndex;
     styleId = drive[id].windowStyle;
@@ -52,6 +52,7 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
     if (svg_add(dst,cap,&used,
         "<svg class=\"shutter shutter-window\" data-drive=\"%d\" "
         "data-count=\"%d\" data-pitch=\"%.4f\" data-innerheight=\"%.4f\" "
+        "data-azimuth=\"%u\" data-latitude=\"%.6f\" data-longitude=\"%.6f\" "
         "viewBox=\"0 0 300 340\" width=\"30\" height=\"34\" "
         "role=\"img\" aria-label=\"Rollladenposition\">"
         "<defs>"
@@ -60,6 +61,15 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "<stop offset=\"0%%\" stop-color=\"#a7d7f6\"/>"
         "<stop offset=\"100%%\" stop-color=\"#d6f5fa\"/>"
         "</linearGradient>"
+        "<linearGradient id=\"nightgrad-%d\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0%%\" stop-color=\"#172331\"/>"
+        "<stop offset=\"100%%\" stop-color=\"#303D4A\"/>"
+        "</linearGradient>"
+        "<radialGradient id=\"sunglow-%d\">"
+        "<stop offset=\"0%%\" stop-color=\"#ffef72\" stop-opacity=\"0.75\"/>"
+        "<stop offset=\"50%%\" stop-color=\"#ffe366\" stop-opacity=\"0.32\"/>"
+        "<stop offset=\"100%%\" stop-color=\"#ffe366\" stop-opacity=\"0\"/>"
+        "</radialGradient>"
         "<linearGradient id=\"grassgrad-%d\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
         "<stop offset=\"0%%\" stop-color=\"#98cf42\"/>"
         "<stop offset=\"100%%\" stop-color=\"#4d9d36\"/>"
@@ -67,7 +77,19 @@ static int svg_generate_window(char *dst, size_t cap, int driveIndex) {
         "</defs>"
         "<rect width=\"300\" height=\"340\" fill=\"#e8e8e5\"/>"
         "<rect class=\"window-sky\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"url(#skygrad-%d)\"/>",
-        id,count,pitch,innerH,id,innerX,top,innerW,innerH,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
+        id,count,pitch,innerH,drive[id].direction,siteLatitude,siteLongitude,
+        id,innerX,top,innerW,innerH,id,id,id,id,innerX,top,innerW,innerH,id) != 0) return -1;
+
+    /* The sun is always behind grass, hedge, shutters and window frame,
+     * but in front of the sky. Each window uses its own azimuth and coordinates.
+     * Its SVG position is updated client-side from the real date and time.
+     */
+    if (svg_add(dst,cap,&used,
+        "<g id=\"sun-%d\" clip-path=\"url(#bgclip-%d)\" style=\"display:none\">"
+        "<circle id=\"sunhalo-%d\" cx=\"0\" cy=\"0\" r=\"23\" fill=\"url(#sunglow-%d)\"/>"
+        "<circle id=\"suncore-%d\" cx=\"0\" cy=\"0\" r=\"6.5\" fill=\"#fff053\"/>"
+        "</g>",
+        id,id,id,id,id) != 0) return -1;
 
     /* Background remains behind every movable slat, including for doors.
      * Hedge sits immediately above the grass at a fixed horizon.
