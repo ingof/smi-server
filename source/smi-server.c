@@ -41,6 +41,7 @@
 #include "swb-serial.c"
 #include "smi-serial.c"
 #include "smi-motion.c"
+#include "svg-generator.c"
 #include "webserver.c"
 #include "parseconf.c"
 #include "ownfunctions.c"
@@ -52,6 +53,7 @@
 
 DRIVE drive[MAX_DRIVES];
 GROUP group[MAX_GROUPS];
+WINDOW_STYLE windowStyles[MAX_WINDOW_STYLES];
 BUTTON button[MAX_BUTTONS];
 COMMAND command[1];
 COMMAND smiCmdBuf[32];
