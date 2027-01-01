@@ -40,6 +40,8 @@
 
 #include "swb-serial.c"
 #include "smi-serial.c"
+#include "smi-motion.c"
+#include "svg-generator.c"
 #include "webserver.c"
 #include "parseconf.c"
 #include "ownfunctions.c"
@@ -51,6 +53,7 @@
 
 DRIVE drive[MAX_DRIVES];
 GROUP group[MAX_GROUPS];
+WINDOW_STYLE windowStyles[MAX_WINDOW_STYLES];
 BUTTON button[MAX_BUTTONS];
 COMMAND command[1];
 COMMAND smiCmdBuf[32];
@@ -60,6 +63,10 @@ int smiCmdBufLock=0;
 long timeoutSMI=8000;
 long timeoutSWB=3000;
 int tcpControlPort=8088;
+int webEnabled=1; /* Preserve existing HTTP behavior by default. */
+/* Optional site coordinates. Unset suppresses solar position in V2 icons. */
+double siteLatitude = 999.0;
+double siteLongitude = 999.0;
 int openHABPort=8088;
 char openHABHost[30];
 char openHABGet[30];
@@ -195,7 +202,11 @@ int main(int argc, char *argv[]) {
 
     /* Initialize MQTT after configuration has been loaded. */
     initMQTT();
-    mySocket=initWebserver(tcpControlPort);
+    mySocket = webEnabled ? initWebserver(tcpControlPort) : -1;
+    if (!webEnabled)
+        syslog(LOG_INFO, "I Webserver disabled by configuration");
+    else if (mySocket < 0)
+        syslog(LOG_ERR, "E Webserver could not be initialized");
 	command[0].id = -1;
 	command[0].group = -1;
 	command[0].command = -1;
@@ -233,7 +244,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	FD_ZERO(&masterSet);
-	maxFd = mySocket;
+	maxFd = mySocket; /* -1 is valid when HTTP is disabled. */
 	for (i = 0; i < MAX_SWB_PORTS; i ++) {
 		if (fdSWB[i]>maxFd) {
 			maxFd = fdSWB[i];
@@ -246,7 +257,8 @@ int main(int argc, char *argv[]) {
 	}
 
 	// add open filedescriptors
-	FD_SET(mySocket, &masterSet);
+	if (mySocket >= 0)
+		FD_SET(mySocket, &masterSet);
 	for (i = 0; i < MAX_SWB_PORTS; i ++) {
 		if (fdSWB[i] >= 0) {
 			FD_SET(fdSWB[i], &masterSet);
@@ -284,7 +296,7 @@ int main(int argc, char *argv[]) {
             continue;
 		}
 
-		if(FD_ISSET(mySocket, &workingSet)) {
+		if(mySocket >= 0 && FD_ISSET(mySocket, &workingSet)) {
 			// syslog(LOG_DEBUG,"enter handleWEB()");
 			// syslog(LOG_DEBUG, "D receiving from Webserver");
 			handleWebserver(mySocket);
@@ -322,14 +334,41 @@ int main(int argc, char *argv[]) {
 		for (i = 0; i < MAX_SMI_PORTS; i ++) {
 			checkSMI(i);
 		}
-		/* Process MQTT without blocking SMI communication. */
+		/* MQTT receives into its own FIFO. Dispatch after mqtt_sync(). */
 		handleMQTT();
+		{
+			COMMAND mqttCommand;
+			if (mqttPopCommand(&mqttCommand)) {
+				int driveIndex = mqttCommand.id;
+				/* Unconfigured drives and unopened interfaces must not
+				 * reach handleCommand(), which performs serial writes. */
+				if (driveIndex < 0 || driveIndex >= MAX_DRIVES ||
+				    drive[driveIndex].bus < 0 ||
+				    drive[driveIndex].bus >= MAX_SMI_PORTS ||
+				    drive[driveIndex].id < 0 ||
+				    drive[driveIndex].id >= DRIVES_PER_SMI_PORT) {
+					syslog(LOG_WARNING, "W MQTT drive %d not configured", driveIndex);
+				} else if (drive[driveIndex].controlSwb &&
+				           fdSWB[0] < 0) {
+					syslog(LOG_WARNING, "W MQTT SWB interface unavailable");
+				} else if (!drive[driveIndex].controlSwb &&
+				           fdSMI[drive[driveIndex].bus] < 0) {
+					syslog(LOG_WARNING, "W MQTT SMI interface unavailable");
+				} else {
+					command[0] = mqttCommand;
+					handleCommand();
+				}
+			}
+		}
+		/* User commands take priority over background monitoring. */
+		smiMotionPoll();
 		/* wait 0,1ms */
 		usleep(10);
 		// usleep(500);
 	}
 	closeMQTT();
-	closeWebserver(mySocket);
+	if (mySocket >= 0)
+		closeWebserver(mySocket);
 	closeSerialSwb(serialSWB[0]);
 
 	syslog(LOG_DEBUG, "D SMI-Server closing");

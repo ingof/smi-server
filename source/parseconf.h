@@ -4,6 +4,7 @@
 
 extern DRIVE drive[MAX_DRIVES];
 extern GROUP group[MAX_GROUPS];
+extern WINDOW_STYLE windowStyles[MAX_WINDOW_STYLES];
 extern BUTTON button[MAX_BUTTONS];
 // extern int tcpWEB=8088;
 extern char serialSMI[MAX_SMI_PORTS][40];
@@ -12,6 +13,9 @@ extern int serialSwbAck[MAX_SWB_PORTS];
 extern long timeoutSMI;
 extern long timeoutSWB;
 extern int tcpControlPort;
+extern int webEnabled;
+extern double siteLatitude;
+extern double siteLongitude;
 extern int openHABPort;
 extern char openHABGet[30];
 extern char openHABHost[30];
@@ -36,6 +40,7 @@ int setValue(char* name, char* value);
 int setInterface(char* name, char* value);
 int setSwitch(char* name, char* value);
 int setDrive(char* name, char* value);
+int setWindowStyle(char* name, char* value);
 int setGeneral(char* name, char* value);
 
 #endif /* parseconf.h */

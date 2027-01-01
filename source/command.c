@@ -9,7 +9,8 @@
 #include "command.h"
 
 #include "swb-serial.h"		   /* swb-bus functions */
-#include "smi-serial.h"		   /* swb-bus functions */
+#include "smi-serial.h"
+#include "smi-motion.h"		   /* swb-bus functions */
 
 
 int handleCommand(void) {
@@ -119,6 +120,7 @@ int handleCommand(void) {
             }
             addSmiCrc(smiTxBuffer, smiTxCount);
             smiTxSize = smiTxCount + 1;
+            smiMotionBeforeCommand(smiPort);
             write(fdSMI[smiPort], &smiTxBuffer, smiTxSize);
             usleep(50000);
             // TODO: check ocho of sent bytes
@@ -169,6 +171,9 @@ int handleCommand(void) {
               strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
             }
             syslog(LOG_DEBUG, "%s", tmpMsg);
+            smiMotionTrackGroup(smiPort, group[command[0].group].smiID[smiPort], command[0].command);
+            if (command[0].command != 0)
+              smiMotionAfterCommand(smiPort);
           }
         }
       }
@@ -243,6 +248,11 @@ int handleCommand(void) {
                   break;
               }
           }
+          /* A SWB STOP can also interrupt an SMI movement. Query the
+           * motor over SMI if its interface is configured and available.
+           */
+          if (command[0].command == 0)
+            smiMotionTrackDrive(command[0].id, 0);
       } else { // controlSwb is False
         int tmpReturn;
         char tmpMsg[256];
@@ -285,6 +295,7 @@ int handleCommand(void) {
           }
           addSmiCrc(smiTxBuffer, smiTxSize);
           smiTxSize ++;
+          smiMotionBeforeCommand(drive[command[0].id].bus);
           write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
           usleep(50000);
           // TODO: check ocho of sent bytes
@@ -342,13 +353,11 @@ int handleCommand(void) {
             strncat(tmpMsg, "\e[1m\e[90m(timeout)\e[0m ", sizeof(tmpMsg) - strlen(tmpMsg) - 1);
           }
           syslog(LOG_DEBUG, "%s", tmpMsg);
-          if ((command[0].command & 0x07) == 0) {
-            smiTxBuffer[0] = 0x70 + (drive[command[0].id].id & 0x0f);
-            smiTxBuffer[1] = 0x05;
-            addSmiCrc(smiTxBuffer, 2);
-            smiTxSize = 3;
-            write(fdSMI[drive[command[0].id].bus], &smiTxBuffer,smiTxSize);
-          }
+          /* Position responses are handled by motion tracking.
+           * A direct unmanaged query here could collide with the next
+           * diagnostic and would not reliably update drive.actualPos.
+           */
+          smiMotionTrackDrive(command[0].id, command[0].command);
 
         }
         // uncaught exception
@@ -379,6 +388,7 @@ int sendSmiCmd(int swbAddr, int smiCmd) {
   for (loop = 0; loop < MAX_DRIVES; loop++) {
     if ((drive[loop].switchAddr.Addr == swbAddr) || (drive[loop].switchAddr2.Addr == swbAddr)) {
       sendSmi(drive[loop].bus, drive[loop].id , smiCmd);
+      smiMotionTrackDrive(loop, smiCmd);
       // if (smiCmd == 0) {
       //   usleep(40000);
       //   gettimeofday( &tmpTime, (struct timezone *) 0 );

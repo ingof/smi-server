@@ -4,7 +4,9 @@
 #include <linux/serial.h>	/* custom divisor */
 #include <sys/time.h>
 
-#include "smi-serial.h"		/* own functions */
+#include "smi-serial.h"
+#include "smi-motion.h"
+#include "smi-mqtt.h"		/* own functions */
 #include "ownfunctions.h"		/* own functions */
 
 #include "configuration.h" /* configuration */
@@ -263,6 +265,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
                 if (i + 3 >= length) goto smi_truncated;
 								diagFlag[port] = 0;
 								posFlag[port] = 0;
+								smiMotionOnDiagnostic(port, buffer[i-1], buffer[i], buffer[i+1], buffer[i+2], buffer[i+3]);
 								strncat(message, "\e[1mStatus:   ", sizeof(message) - strlen(message) - 1);
 								if ((buffer[i++]  & 0xDF) == 0xC0) {
 									strncat(message, "( HOCH ) ", sizeof(message) - strlen(message) - 1);
@@ -313,6 +316,7 @@ int parseSMI(unsigned char * buffer, int length, int port) {
 
 														// TODO: use the smi-bus number for setting Positions
 														setDrivePos(port, tmpID, tmpPosition);
+                                                        smiMotionOnPosition(port, tmpID);
                         } else {
                             sprintf(tmpStr, "Position ignoriert ");
                         }
@@ -375,6 +379,7 @@ void setDrivePos (int bus, int id, unsigned int pos) {
 			 // syslog(LOG_DEBUG, " \e[32m[True.]\e[0m \e[1mDrive:%2d Bus:%2d ID:%3d, Pos:%04x\e[0m", i, drive[i].bus, drive[i].id ,drive[i].actualPos);
 			 if (drive[i].id == id) {
 				 drive[i].actualPos = pos;
+                                     mqttPublishDrivePosition(i, pos);
 				 gettimeofday( &tmpTime, (struct timezone *) 0 );
 				 syslog(LOG_DEBUG, "D %03d \e[1mDRIVE:%2d Bus:%2d ID:%3d, Pos=%04X\e[0m", (tmpTime.tv_usec/1000), i, drive[i].bus, drive[i].id ,drive[i].actualPos);
 				 // TODO: enable update if server present
@@ -548,7 +553,9 @@ int sendSmi(int port, int id, int cmd) {
 	smiTxBuffer[1] = cmd & 0x07;
 	smiTxSize = 3;
 	addSmiCrc(smiTxBuffer, smiTxSize - 1);
+	smiMotionBeforeCommand(port);
 	write(fdSMI[port], &smiTxBuffer, smiTxSize);
+	smiMotionAfterCommand(port);
 	// // wait for sending telegram (50ms)
 	// usleep(50000);
 	// // TODO: check ocho of sent bytes
@@ -610,7 +617,10 @@ int sendSmiGrp(int groupID, int cmd) {
 									break; // normally not used
 			}
 			addSmiCrc(smiTxBuffer, smiTxSize - 1);
+			smiMotionBeforeCommand(port);
 			write(fdSMI[port], &smiTxBuffer, smiTxSize);
+			smiMotionTrackGroup(port, group[groupID].smiID[port], cmd);
+			smiMotionAfterCommand(port);
 			usleep(500);
 		}
 	}

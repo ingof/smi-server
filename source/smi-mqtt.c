@@ -7,6 +7,9 @@
 
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
+#include "configuration.h"
+#include "typesdef.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -43,8 +46,50 @@ static unsigned char mqttReceiveBuffer[MQTT_BUFFER_SIZE];
 
 static int mqttInitialized = 0;
 static int mqttSessionStarted = 0;
-static int mqttConnackReceived = 0;
-static int mqttSubackReceived = 0;
+
+/* Bounded FIFO: no blocking SMI I/O inside MQTT callbacks. */
+#define MQTT_COMMAND_QUEUE_SIZE 16
+static COMMAND mqttCommandQueue[MQTT_COMMAND_QUEUE_SIZE];
+static unsigned int mqttQueueHead = 0;
+static unsigned int mqttQueueTail = 0;
+static unsigned int mqttQueueCount = 0;
+
+void mqttPublishDrivePosition(int globalId, unsigned int rawPosition)
+{
+    char topic[48];
+    char payload[8];
+    int percent;
+    enum MQTTErrors result;
+
+    if (!mqttEnabled || !mqttInitialized || !mqttSessionStarted ||
+        mqttSocket < 0 || mqttClient.error != MQTT_OK ||
+        globalId < 0 || globalId >= MAX_DRIVES ||
+        rawPosition > 65535)
+        return;
+
+    percent = (int)((rawPosition * 100UL + 32767UL) / 65535UL);
+    snprintf(topic, sizeof(topic), "smi/drive/%d/state", globalId);
+    snprintf(payload, sizeof(payload), "%d", percent);
+    result = mqtt_publish(&mqttClient, topic, payload, strlen(payload),
+                          MQTT_PUBLISH_QOS_0 | MQTT_PUBLISH_RETAIN);
+    if (result != MQTT_OK)
+        syslog(LOG_WARNING, "W MQTT position publish failed drive=%d code=%d",
+               globalId, result);
+    else
+        syslog(LOG_DEBUG, "D MQTT position queued drive=%d percent=%d",
+               globalId, percent);
+}
+
+int mqttPopCommand(COMMAND *out)
+{
+    if (out == NULL || mqttQueueCount == 0)
+        return 0;
+    *out = mqttCommandQueue[mqttQueueHead];
+    mqttQueueHead = (mqttQueueHead + 1) % MQTT_COMMAND_QUEUE_SIZE;
+    mqttQueueCount--;
+    return 1;
+}
+
 
 /*
  * Start a non-blocking TCP connection.
@@ -190,22 +235,85 @@ if (time(NULL) - mqttConnectStarted >= MQTT_CONNECT_TIMEOUT) {
     return -1;
 }
 
-/* Called by MQTT-C when a PUBLISH message is received. */
+/* Receive a command without treating broker buffers as C strings. */
 static void mqttMessageReceived(
     void **state,
     struct mqtt_response_publish *publish)
 {
-    (void)state;
+    static const char prefix[] = "smi/drive/";
+    static const char suffix[] = "/set";
+    const char *topic;
+    const char *payload;
+    size_t topicLen, payloadLen, i, digitEnd;
+    unsigned int id = 0;
+    int action = -1;
+    COMMAND incoming;
 
-    if (publish == NULL)
+    (void)state;
+    if (publish == NULL || publish->topic_name == NULL ||
+        publish->application_message == NULL)
         return;
 
-    syslog(LOG_INFO,
-           "I MQTT received topic=%.*s payload=%.*s",
-           (int)publish->topic_name_size,
-           (const char *)publish->topic_name,
-           (int)publish->application_message_size,
-           (const char *)publish->application_message);
+    /* Avoid unintended movement from stale retained broker messages. */
+    if (publish->retain_flag) {
+        syslog(LOG_WARNING, "W MQTT retained command ignored");
+        return;
+    }
+
+    topic = (const char *)publish->topic_name;
+    payload = (const char *)publish->application_message;
+    topicLen = publish->topic_name_size;
+    payloadLen = publish->application_message_size;
+
+    if (topicLen <= sizeof(prefix) - 1 + sizeof(suffix) - 1 ||
+        memcmp(topic, prefix, sizeof(prefix) - 1) != 0 ||
+        memcmp(topic + topicLen - (sizeof(suffix) - 1),
+               suffix, sizeof(suffix) - 1) != 0) {
+        syslog(LOG_WARNING, "W MQTT command topic invalid");
+        return;
+    }
+
+    digitEnd = topicLen - (sizeof(suffix) - 1);
+    for (i = sizeof(prefix) - 1; i < digitEnd; ++i) {
+        unsigned int digit;
+        if (topic[i] < '0' || topic[i] > '9') {
+            syslog(LOG_WARNING, "W MQTT drive ID invalid");
+            return;
+        }
+        digit = (unsigned int)(topic[i] - '0');
+        if (id > (MAX_DRIVES - 1) / 10 ||
+            id * 10 + digit >= MAX_DRIVES) {
+            syslog(LOG_WARNING, "W MQTT drive ID out of range");
+            return;
+        }
+        id = id * 10 + digit;
+    }
+
+    if (payloadLen == 2 && strncasecmp(payload, "UP", 2) == 0)
+        action = 1;
+    else if (payloadLen == 4 && strncasecmp(payload, "DOWN", 4) == 0)
+        action = 2;
+    else if (payloadLen == 4 && strncasecmp(payload, "STOP", 4) == 0)
+        action = 0;
+    else {
+        syslog(LOG_WARNING, "W MQTT command payload invalid");
+        return;
+    }
+
+    if (mqttQueueCount >= MQTT_COMMAND_QUEUE_SIZE) {
+        syslog(LOG_WARNING, "W MQTT command queue full; command discarded");
+        return;
+    }
+
+    incoming.id = (int)id;
+    incoming.group = -1;
+    incoming.command = action;
+    incoming.degree = -1;
+    incoming.position = -1;
+    mqttCommandQueue[mqttQueueTail] = incoming;
+    mqttQueueTail = (mqttQueueTail + 1) % MQTT_COMMAND_QUEUE_SIZE;
+    mqttQueueCount++;
+    syslog(LOG_INFO, "I MQTT queued drive=%u command=%d", id, action);
 }
 
 /*
@@ -228,8 +336,6 @@ static void mqttReconnectCallback(
 
     mqttConnecting = 0;
     mqttSessionStarted = 0;
-    mqttConnackReceived = 0;
-    mqttSubackReceived = 0;
 
     mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
 }
@@ -364,25 +470,13 @@ void handleMQTT(void)
         /* Process incoming and outgoing MQTT packets. */
         enum MQTTErrors mqttResult = mqtt_sync(&mqttClient);
 
-if (mqttResult == MQTT_OK) {
-    if (!mqttConnackReceived &&
-        mqtt_mq_find(&mqttClient.mq,
-                     MQTT_CONTROL_CONNECT, NULL) == NULL) {
-
-        mqttConnackReceived = 1;
-        syslog(LOG_INFO, "I MQTT broker connection accepted");
-    }
-
-    if (mqttConnackReceived &&
-        !mqttSubackReceived &&
-        mqtt_mq_find(&mqttClient.mq,
-                     MQTT_CONTROL_SUBSCRIBE, NULL) == NULL) {
-
-        mqttSubackReceived = 1;
-        syslog(LOG_INFO,
-               "I MQTT subscribed: smi/drive/+/set");
-    }
-}
+/*
+         * MQTT-C removes completed queue entries. Absence of CONNECT
+         * or SUBSCRIBE in the queue is therefore not reliable proof
+         * that CONNACK or SUBACK was received. In particular, never
+         * log a confirmed subscription based on queue absence.
+         * mqtt_sync() reports rejected CONNACK/SUBACK as errors.
+         */
 
         if (mqttResult != MQTT_OK) {
             syslog(LOG_WARNING,
@@ -396,9 +490,7 @@ if (mqttResult == MQTT_OK) {
 
             mqttConnecting = 0;
             mqttSessionStarted = 0;
-            mqttConnackReceived = 0;
-            mqttSubackReceived = 0;
-            mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
+                            mqttNextAttempt = time(NULL) + MQTT_RECONNECT_INTERVAL;
         }
 
 

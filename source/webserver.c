@@ -60,48 +60,73 @@ int closeWebserver(int socket) {
 }
 
 int initWebserver(int port) {
-    /* webserver */
-    //TODO: fix webserver init. add debug-messages via syslog
-
+    /*
+     * A DSM package update may start the new daemon before the previous
+     * instance has released the listening port. Retry EADDRINUSE for up to
+     * 45 seconds; do not silently continue with a socket that failed bind().
+     */
+    enum { BIND_RETRY_SECONDS = 3, BIND_MAX_WAIT_SECONDS = 45 };
     int webSocket;
-    int tmpBind;
+    int optval = 1;
+    int waited = 0;
     struct sockaddr_in address;
 
-    if ((webSocket = socket(AF_INET, SOCK_STREAM, 0)) >= 0) {
-        syslog(LOG_DEBUG, "D The socket was created:");
-    } else {
-        syslog(LOG_WARNING, "W socket creation error (%d)", errno);
+    webSocket = socket(AF_INET, SOCK_STREAM, 0);
+    if (webSocket < 0) {
+        syslog(LOG_ERR, "E Webserver socket creation failed: %s", strerror(errno));
+        return -1;
     }
 
-    // TODO: allow only one or two ip-addresses
+    /* Must be set before bind(), not after listen(). */
+    if (setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR,
+                   &optval, sizeof(optval)) < 0) {
+        syslog(LOG_ERR, "E Webserver SO_REUSEADDR failed: %s", strerror(errno));
+        close(webSocket);
+        return -1;
+    }
+
+    memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(port);
 
-    tmpBind=bind(webSocket, (struct sockaddr *) &address, sizeof(address)) ;
-    if (tmpBind== 0) {
-        syslog(LOG_DEBUG, "D Binding Socket %d\n",tmpBind);
-    } else {
-        syslog(LOG_WARNING, "W Can not bind webserver (bind:%d)", tmpBind);
-        syslog(LOG_DEBUG, "D Can not bind webserver (bind:%d)", tmpBind);
-        //TODO: Return EXIT_FAILURE instead of websocket at binding error????
-        // close socket on error?? SO_EXCLUSIVEADDRUSE in bind???
+    for (;;) {
+        if (bind(webSocket, (struct sockaddr *)&address,
+                 sizeof(address)) == 0) {
+            break;
+        }
+
+        int saved_errno = errno;
+        if (saved_errno != EADDRINUSE || waited >= BIND_MAX_WAIT_SECONDS) {
+            syslog(LOG_ERR, "E Webserver cannot bind port %d after %d seconds: %s",
+                   port, waited, strerror(saved_errno));
+            close(webSocket);
+            return -1;
+        }
+
+        syslog(LOG_WARNING,
+               "W Webserver port %d occupied; retrying in %d seconds (%d/%d s)",
+               port, BIND_RETRY_SECONDS, waited, BIND_MAX_WAIT_SECONDS);
+        sleep(BIND_RETRY_SECONDS);
+        waited += BIND_RETRY_SECONDS;
     }
-    int tmpListen;
 
-    tmpListen = listen(webSocket, 10);
-    if (tmpListen < 0) {
-        syslog(LOG_NOTICE, "N webserver listen: %d", tmpListen);
-        exit(1);
+    if (listen(webSocket, 10) < 0) {
+        syslog(LOG_ERR, "E Webserver listen on port %d failed: %s",
+               port, strerror(errno));
+        close(webSocket);
+        return -1;
     }
 
-    // /* nake socket reusable */
-    // tmpListen=setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR,);
-    int optval = 1;
-    tmpListen = setsockopt(webSocket, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+    if (setNonblocking(webSocket) < 0) {
+        syslog(LOG_ERR, "E Webserver nonblocking setup failed: %s",
+               strerror(errno));
+        close(webSocket);
+        return -1;
+    }
 
-    setNonblocking(webSocket);
-
+    syslog(LOG_INFO, "I Webserver listening on port %d (waited %d seconds)",
+           port, waited);
     return webSocket;
 }
 
@@ -168,6 +193,44 @@ void handleWebserver(int socket) {
         }
 
         bufferHTTP[receivedBytes] = '\0';
+
+        /* Read-only JSON for the compact browser UI; no motor commands. */
+        if (strncmp((char *)bufferHTTP, "GET /SmiStatus ", 15) == 0) {
+            char json[1024];
+            char header[256];
+            size_t used = 0;
+            int k, n;
+            n = snprintf(json, sizeof(json), "{\"positions\":[");
+            if (n > 0) used = (size_t)n;
+            for (k = 0; k < MAX_DRIVES && used < sizeof(json); ++k) {
+                if (drive[k].id >= 0 && drive[k].name[0]) {
+                    n = snprintf(json + used, sizeof(json) - used,
+                                 "%s%d", k ? "," : "",
+                                 (int)((drive[k].actualPos / 655.35) + 0.5));
+                } else {
+                    n = snprintf(json + used, sizeof(json) - used,
+                                 "%snull", k ? "," : "");
+                }
+                if (n < 0 || (size_t)n >= sizeof(json) - used) break;
+                used += (size_t)n;
+            }
+            if (used + 3 < sizeof(json)) {
+                strcpy(json + used, "]}");
+                n = snprintf(header, sizeof(header),
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: application/json; charset=utf-8\r\n"
+                    "Cache-Control: no-store\r\n"
+                    "Connection: close\r\n"
+                    "Content-Length: %u\r\n\r\n", (unsigned)strlen(json));
+                if (n > 0 && (size_t)n < sizeof(header)) {
+                    write(newSocket, header, (size_t)n);
+                    write(newSocket, json, strlen(json));
+                }
+            }
+            free(bufferHTTP);
+            close(newSocket);
+            return;
+        }
         // logBufferAscii(bufferHTTP,bufSize);
         if (getPostData(bufferHTTP, (int)receivedBytes, 0)!=0) {
             syslog(LOG_DEBUG, "D does not contain control data (%s:%d)", remoteIP, remotePort);
@@ -176,13 +239,52 @@ void handleWebserver(int socket) {
 
         // TODO: move string generation to smi-server.c or smi-serial.c ???!!!
 
-        char ctrlBuff[MAX_DRIVES + 5][700];
-        char ctrlTmpStr[80];
-        int ctrlLength = 148;
+        /* Keep form buffers on the heap: MAX_GROUPS may be sparsely populated. */
+        char (*ctrlBuff)[32768] = calloc(MAX_DRIVES + MAX_GROUPS, sizeof(*ctrlBuff));
+        if (ctrlBuff == NULL) {
+          syslog(LOG_ERR, "E webserver: form allocation failed");
+          close(newSocket);
+          return;
+        }
+        char ctrlTmpStr[30000];
         int ctrlCount = 0;
-        for (loop = 0; loop < MAX_DRIVES; loop ++) {
+        /* Mixed web display order: indices 0..MAX_DRIVES-1 refer to drives,
+         * remaining indices to groups. Control IDs are never modified.
+         * Unconfigured displayOrder values follow explicitly ordered entries;
+         * they retain the historical drive-then-group order.
+         */
+        int webOrder[MAX_DRIVES + MAX_GROUPS];
+        int i, j, current;
+        unsigned int currentOrder, previousOrder;
+        for (i = 0; i < MAX_DRIVES + MAX_GROUPS; ++i)
+          webOrder[i] = i;
+        for (i = 1; i < MAX_DRIVES + MAX_GROUPS; ++i) {
+          current = webOrder[i];
+          currentOrder = (current < MAX_DRIVES)
+            ? drive[current].displayOrder
+            : group[current - MAX_DRIVES].displayOrder;
+          j = i;
+          while (j > 0) {
+            int previous = webOrder[j-1];
+            previousOrder = (previous < MAX_DRIVES)
+              ? drive[previous].displayOrder
+              : group[previous - MAX_DRIVES].displayOrder;
+            if (previousOrder <= currentOrder) break;
+            webOrder[j] = previous;
+            --j;
+          }
+          webOrder[j] = current;
+        }
+        for (i = 0; i < MAX_DRIVES + MAX_GROUPS; ++i) {
+          if (webOrder[i] < MAX_DRIVES) {
+            loop = webOrder[i];
           if ((drive[loop].id != -1) && (drive[loop].name[0] != 0)) {
-            strcpy(ctrlBuff[ctrlCount], "<form action=\"http://192.168.1.211:8088/SmiControl\" method=\"post\">\r\n");
+            strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
+            /* Generate compact SVG independently of HTTP and control IDs. */
+            {
+              int svgLength = svg_generate_window(ctrlTmpStr, sizeof(ctrlTmpStr), loop);
+              if (svgLength > 0) strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
+            }
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"id\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -191,17 +293,18 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            sprintf(ctrlTmpStr, "&nbsp;%3d%% &nbsp; %s\r\n", (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
+            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;<span class=\"position\"><span id=\"pos-%d\">%d</span>%%</span>&nbsp; %s\r\n", loop, (int)(( drive[loop].actualPos / 655.35)+0.5), drive[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
-            ctrlLength += strlen(ctrlBuff[ctrlCount]);
             ctrlCount ++;
           }
-        }
-        for (loop = 0; loop < 5; loop ++) {
+          } else {
+            loop = webOrder[i] - MAX_DRIVES;
+          if (group[loop].name[0] == '\0') continue;
           // if ((group[loop].smiID[0] > 0) & (group[loop].smiID[1] > 0)) {
           // if (true) {
-            strcpy(ctrlBuff[ctrlCount], "<form action=\"http://192.168.1.211:8088/SmiControl\" method=\"post\">\r\n");
+            strcpy(ctrlBuff[ctrlCount], "<form action=\"/SmiControl\" method=\"post\">\r\n");
+            strcat(ctrlBuff[ctrlCount], svg_generate_group_placeholder());
             sprintf(ctrlTmpStr, "<input type=\"hidden\" name=\"grp\" value=\"%d\">\r\n", loop);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             // strcat(ctrlBuff[ctrlCount], "<input type=\"hidden\" name=\"grp\" value=\"-1\">\r\n");
@@ -210,33 +313,66 @@ void handleWebserver(int socket) {
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"2\">&dArr;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"3\">&#x1F31E;</button>\r\n");
             strcat(ctrlBuff[ctrlCount], "<button type=\"submit\" name=\"cmd\" value=\"4\">&#x1F453;</button>\r\n");
-            sprintf(ctrlTmpStr, "&nbsp;...%% &nbsp; %s\r\n", group[loop].name);
+            snprintf(ctrlTmpStr, sizeof(ctrlTmpStr), "&nbsp;<span class=\"position\">...%%</span>&nbsp; %s\r\n", group[loop].name);
             strcat(ctrlBuff[ctrlCount], ctrlTmpStr);
             strcat(ctrlBuff[ctrlCount], "</form>\r\n");
-            ctrlLength += strlen(ctrlBuff[ctrlCount]);
             ctrlCount ++;
           // }
+          }
         }
         int writtenBytes=0;
         /* send response */
         writtenBytes += (write(newSocket, "HTTP/1.1 200 OK\r\n", 17));
-        char tmpStr[30];
-        sprintf(tmpStr, "Content-length: %d\r\n", ctrlLength); // 22
-        writtenBytes += (write(newSocket, tmpStr, (strlen(tmpStr))));
-        writtenBytes += (write(newSocket, "Content-Type: text/html\r\n\r\n", 27));
+        writtenBytes += (write(newSocket, "Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", strlen("Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n")));
         /* end of Header, start of html data */
         writtenBytes += (write(newSocket, "<!DOCTYPE html>\r\n",17));
         writtenBytes += (write(newSocket, "<html lang=\"de\">\r\n", 18));
         writtenBytes += (write(newSocket, "<head><meta charset=\"utf-8\"/>", 29));
-        writtenBytes += (write(newSocket, "<title>SMI-Server</title></head>\r\n", 34));
+        const char *pageHead =
+          "<title>SMI-Server</title>"
+          "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+          "<style>"
+          ":root{color-scheme:light;--bg:#fff;--fg:#1f2429;--button:#f5f5f5;--border:#b8bec4}"
+          "html[data-theme=dark]{color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}"
+          "@media(prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark;--bg:#1c2025;--fg:#edf0f2;--button:#333943;--border:#78818a}}"
+          "body{background:var(--bg);color:var(--fg);font-family:Arial,Helvetica,sans-serif;zoom:var(--page-zoom,1)}"
+          "form{margin:0 0 3px 0;white-space:nowrap}"
+          "button{height:28px;vertical-align:middle;background:var(--button);color:var(--fg);border:1px solid var(--border);border-radius:3px}"
+          ".shutter{vertical-align:middle;margin-right:4px}.hide-walls .window-wall,.hide-walls .window-wall-outline{display:none}"
+          ".position{display:inline-block;width:4ch;text-align:right;font-variant-numeric:tabular-nums}"
+          ".page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-bottom:12px}"
+          ".page-head h1{margin:0;font-size:1.75em}.display-options{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}"
+          ".theme-switch{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:5px;overflow:hidden;white-space:nowrap}"
+          ".theme-switch label{position:relative;cursor:pointer;padding:6px 9px;font-size:13px;border-left:1px solid var(--border)}"
+          ".theme-switch label:first-child{border-left:0}"
+          ".theme-switch input{position:absolute;opacity:0;width:1px;height:1px}"
+          ".theme-switch label:has(input:checked){background:var(--button);font-weight:bold;text-decoration:underline}"
+          ".theme-switch label:focus-within{outline:2px solid currentColor;outline-offset:-2px}"
+          "@media(max-width:600px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{zoom:var(--page-zoom,.64)}}"
+          "</style></head>\r\n";
+        writtenBytes += write(newSocket, pageHead, strlen(pageHead));
+
         writtenBytes += (write(newSocket, " <body>\r\n",9));
-        writtenBytes += (write(newSocket, "  <h1>SMI Control</h1>\r\n",22));
+        /* One SVG pattern is shared by every shutter symbol. */
+        const char *slatDefs = "<svg width=\"0\" height=\"0\" aria-hidden=\"true\" style=\"position:absolute\"><defs><pattern id=\"slats\" width=\"20\" height=\"3\" patternUnits=\"userSpaceOnUse\"><rect width=\"20\" height=\"3\" fill=\"#87919d\"/><path d=\"M0 2.5H20\" stroke=\"#5b6673\" stroke-width=\".6\"/></pattern></defs></svg>\r\n";
+        writtenBytes += write(newSocket, slatDefs, strlen(slatDefs));
+        const char *pageTitle =
+          "  <header class=\"page-head\"><h1>SMI Control</h1>"
+          "<div class=\"display-options\"><div class=\"theme-switch\" role=\"group\" aria-label=\"Darstellung\">"
+          "<label><input type=\"radio\" name=\"theme\" value=\"auto\" checked>Auto</label>"
+          "<label><input type=\"radio\" name=\"theme\" value=\"light\">Hell</label>"
+          "<label><input type=\"radio\" name=\"theme\" value=\"dark\">Dunkel</label>"
+          "</div><label class=\"wall-option\" title=\"Wandfläche der Fenster ausblenden\"><input type=\"checkbox\" id=\"hide-walls\"> Wände aus</label><label class=\"zoom-option\" for=\"ui-zoom\">Zoom <select id=\"ui-zoom\" aria-label=\"Zoom der Weboberfläche\"><option value=\"50\">50%</option><option value=\"64\">64%</option><option value=\"75\">75%</option><option value=\"85\">85%</option><option value=\"100\" selected>100%</option><option value=\"110\">110%</option><option value=\"125\">125%</option><option value=\"150\">150%</option></select></label></div></header>\r\n";
+        writtenBytes += write(newSocket, pageTitle, strlen(pageTitle));
         for (loop = 0; loop < ctrlCount; loop ++) {
           writtenBytes += (write(newSocket, ctrlBuff[loop], (strlen(ctrlBuff[loop]))));
         }
 
+        const char *statusScript = svg_dynamic_script();
+        writtenBytes += write(newSocket, statusScript, strlen(statusScript));
         writtenBytes += (write(newSocket, " </body>\r\n",10));
         writtenBytes += (write(newSocket, "</html>\r\n",9));
+        free(ctrlBuff);
 
         // syslog(LOG_DEBUG, "WEBSERVER: Bytes: %d - written: %d = header: %d", ctrlLength, writtenBytes, (ctrlLength - writtenBytes) );
 
